@@ -99,7 +99,7 @@ The file ```src/train.py``` allows training (fitting) Branches on data from the 
 
 ```
 cd src
-python train.py --path '../data/preprocessed/monk1.txt' --lambd 0.01 --encoding binary --path_tree ../trees/monk1-tree.svg
+python train.py --path ../data/preprocessed/monk1.txt --lambd 0.01 --encoding binary --path_tree ../trees/monk1-tree.svg
 ```
 
 The script prints a summary that includes the objective, accuracy, number of splits and depth of the retrieved solution, along with the number of iterations and the runtime of Branches to terminate. The script also saves an SVG file of the solution in ```trees/monk1-tree.svg``` . The arguments are documented in ```src/train.py```.
