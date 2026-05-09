@@ -1,8 +1,8 @@
 import svgling
 import argparse
-from branch_ordinal import *
-from branch_binary import *
-from branch_binary_multi import *
+from branches.branch_ordinal import *
+from branches.branch_binary import *
+from branches.branch_binary_multi import *
 from time import time
 
 class Branches:

@@ -1,6 +1,6 @@
 import svgling
 import argparse
-from branches import *
+from branches.branches import *
 
 def str_to_bool(string):
     assert (string == 'True') or (string == 'False'), "The argument should be either 'True' or 'False'."

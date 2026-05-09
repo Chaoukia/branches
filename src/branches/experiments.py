@@ -1,6 +1,6 @@
 import svgling
 import pandas as pd
-from branches import *
+from branches.branches import *
 from time import time
 
 def summary(data, lambd=0.01, n=5000000, print_iter=10000, time_limit=300, encoding='ordinal', max_depth=np.inf, show_classes=True, compact=True):
