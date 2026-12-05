@@ -45,17 +45,15 @@ class Branch:
                                 Only stored with the 'packed' option and for branches that may still be expanded, None otherwise.
         depth                 : Int, the depth of the branch.
         children              : Dict: - keys   : Splitting attribute.
-                                      - values : Dict: - keys   : Value of the splitting attribute.
-                                                       - values : The corresponding branch.
+                                      - values : Tuple, the children indexed by the category of the splitting attribute.
         queue                 : List in heap queue form. Its elements are tuples of the form (-value, value_complete, attribute, children):
                                 - value          : Float, sum of values of the children nodes.
                                                    The reason we store it negative in the tuple is because heapq in python is in min heapq form.
                                 - value_complete : Float, sum of the values of the complete children.
                                                    Initialised to 0, once a child is complete, it is popped from the children dictionary and its value is incremented to value_complete.
                                 - attribute      : Int, splitting attribute.
-                                - children       : Dictionary of the same form as the class attribute children. 
-                                                   The difference is that this one only keeps incomplete children (children for which search is still incomplete).
-                                                   As soon as a child is complete, it is popped out of the dictionary.
+                                - children       : Int, bitmask of the incomplete children (bit c for the child of category c): the
+                                                   children for which search is still incomplete. As soon as a child is complete, its bit is cleared.
         attribute_opt         : Int, the optimal attribute.
         terminal              : Boolean, whether the branch is terminal or not. A branch is terminal if the terminal action at the branch is optimal.
         complete              : Boolean, whether the search down the branch is complete or not. The search is complete if one of these is true:
@@ -280,8 +278,8 @@ class Branch:
             raise ValueError('The branch has already been split with respect to attribute %d .' %attribute)
             
         except KeyError:
-            self.children[attribute] = {}
-            children_queue = {}      # The dictionary of incomplete children that we store in the queue.
+            children_attribute = [None] * categories[attribute]   # The children, indexed by category.
+            children_queue = 0       # Bitmask of the incomplete children (bit c for the child of category c), stored in the queue.
             attributes_children = self.attributes & clear_masks[attribute]
             value_children, value_children_complete, value_children_greedy = 0, 0, 0
             key = None                    # The key, in children_queue, of the most promising branch to explore.
@@ -320,13 +318,14 @@ class Branch:
                     value_children_complete += branch_child.value
 
                 else:
-                    children_queue[category] = branch_child
+                    children_queue |= 1 << category
                     if branch_child.value_greedy < value_greedy_min:
                         key = category
                         value_greedy_min = branch_child.value_greedy
 
-                self.children[attribute][category] = branch_child
+                children_attribute[category] = branch_child
 
+            self.children[attribute] = tuple(children_attribute)
             heapq.heappush(self.queue, (-value_children, value_children_complete, attribute, children_queue, key))
             value_children_greedy = -lambd + value_children_greedy
             if value_children_greedy > self.value_greedy:
@@ -405,8 +404,8 @@ class Lattice:
         branch = self.root
         sorted_branch, path, literals = [], [branch], []
         while (branch.children) and (not branch.complete):
-            attribute, children, key = branch.queue[0][2], branch.queue[0][3], branch.queue[0][4]
-            branch = children[key]
+            attribute, key = branch.queue[0][2], branch.queue[0][4]
+            branch = branch.children[attribute][key]
             sorted_branch.append(str((attribute, key)))
             literals.append((attribute, key))
             path.append(branch)
@@ -486,12 +485,15 @@ class Lattice:
             _, value_complete, attribute, children, key = heapq.heappop(parent.queue)   # The tuple in the queue that includes branch.
             if branch.complete:
                 value_complete += branch.value
-                children.pop(key)
+                children &= ~(1 << key)
 
             value = value_complete
             value_greedy = value_complete
             value_greedy_min = np.inf
-            for category, child in children.items():
+            for category, child in enumerate(parent.children[attribute]):
+                if not (children >> category) & 1:   # Bitmask of the incomplete children.
+                    continue
+
                 value += child.value
                 value_greedy += child.value_greedy
                 if child.value_greedy < value_greedy_min:
@@ -546,7 +548,7 @@ class Lattice:
             else:
                 splits += 1
                 children_opt = branch.children[branch.attribute_opt]
-                for child in children_opt.values():
+                for child in children_opt:
                     queue.put(child)
                     
         return branches, splits
@@ -570,10 +572,11 @@ class Lattice:
         while (not branch.terminal) and (branch.children) and (branch.attribute_opt is not None):
 #            branch = branch.children[branch.attribute_opt][X[branch.attribute_opt]]
             # When a feature has a value that was not observed during training, predict the class of the current branch (node).
-            try:
-                branch = branch.children[branch.attribute_opt][X[branch.attribute_opt]]
+            children, category = branch.children[branch.attribute_opt], X[branch.attribute_opt]
+            if 0 <= category < len(children):
+                branch = children[category]
 
-            except KeyError:
+            else:
 #                warnings.warn("The value %d of feature %d was not obsevred during training" %(X[branch.attribute_opt], branch.attribute_opt))
                 warnings.warn("The input " + str(X) + " could not be properly sorted into a leaf because the value " + str(X[branch.attribute_opt]) + " of feature " + str(branch.attribute_opt)
                              + " was not observed during training.")

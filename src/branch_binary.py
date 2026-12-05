@@ -43,17 +43,16 @@ class BranchBinary:
         bit_vector       : bytes or None, the packed indicator vector of the data that the branch contains (see module bit_vectors).
                            Only stored with the 'packed' option and for branches that may still be expanded, None otherwise.
         children         : Dict: - keys   : Splitting attribute.
-                                 - values : Dict: - keys   : Value of the splitting attribute.
-                                                  - values : The corresponding branch.
+                                 - values : Tuple (left child, right child), the children of values 0 and 1 (an empty
+                                            tuple if the split is degenerate).
         queue            : List in heap queue form. Its elements are tuples of the form (-value, value_complete, attribute, children):
                                 - value          : Float, sum of values of the children nodes.
                                                    The reason we store it negative in the tuple is because heapq in python is not a max heapq.
                                 - value_complete : Float, sum of the values of the complete children.
                                                    Initialised to 0, once a child is complete, it is popped from the children dictionary and its value is incremented to value_complete.
                                 - attribute      : Int, splitting attribute.
-                                - children       : Dictionary of the same form as the class attribute children. 
-                                                   The difference is that this one only keeps incomplete children (children for which search is still incomplete).
-                                                   As soon as a child is complete, it is popped out of the dictionary.
+                                - children       : Int, bitmask of the incomplete children (bit v for the child of value v): the children
+                                                   for which search is still incomplete. As soon as a child is complete, its bit is cleared.
         attribute_opt    : Int, the optimal attribute.
         terminal         : Boolean, whether the branch is terminal or not. A branch is terminal if the terminal action at the branch is optimal.
         complete         : Boolean, whether the search down the branch is complete or not. The search is complete if one of these is true:
@@ -239,8 +238,8 @@ class BranchBinary:
 
         id_branch_left = str((attribute, 0))
         id_branch_right = str((attribute, 1))
-        self.children[attribute] = {}
-        children_queue = {}      # The dictionary of incomplete children that we store in the queue.
+        self.children[attribute] = ()   # Placeholder, replaced by the tuple (left child, right child) once both are built.
+        children_queue = 0       # Bitmask of the incomplete children (bit v for the child of value v), stored in the queue.
         X_branch, y_branch = data[:, attribute], data[:, -1]
 
         # Constructing the right child.
@@ -263,8 +262,7 @@ class BranchBinary:
         if store and (not branch_left.complete):
             branch_left.bit_vector = pack(~bit_vector_right)
 
-        self.children[attribute][0] = branch_left
-        self.children[attribute][1] = branch_right
+        self.children[attribute] = (branch_left, branch_right)
 
         value_children_complete = 0
         key = None                    # The key, in children_queue, of the most promising branch to explore.
@@ -275,7 +273,7 @@ class BranchBinary:
             value_children_complete += branch_left.value
 
         else:
-            children_queue[0] = branch_left
+            children_queue |= 1
             key = 0
             value_greedy_min = branch_left.value_greedy
 
@@ -283,7 +281,7 @@ class BranchBinary:
             value_children_complete += branch_right.value
 
         else:
-            children_queue[1] = branch_right
+            children_queue |= 2
             if branch_right.value_greedy < value_greedy_min:
                 key = 1
 
@@ -322,8 +320,8 @@ class BranchBinary:
         sorted_branch_left = sorted(sorted_branch + [attribute_category_left])
         id_branch_left = ''.join(sorted_branch_left)
         id_branch_right = id_branch_left.replace(attribute_category_left, str((attribute, 1)))
-        self.children[attribute] = {}
-        children_queue = {}      # The dictionary of incomplete children that we store in the queue.
+        self.children[attribute] = ()   # Placeholder, replaced by the tuple (left child, right child) once both are built.
+        children_queue = 0       # Bitmask of the incomplete children (bit v for the child of value v), stored in the queue.
         
         try:
             branch_left = dict_branches[id_branch_left]
@@ -351,7 +349,7 @@ class BranchBinary:
                 try:
                     parent.children[attribute][1]
 
-                except KeyError: # If the parent has no child with respect to attribute, then this attribute should not be considered further.
+                except (KeyError, IndexError): # If the parent has no child with respect to attribute, then this attribute should not be considered further.
                     return
 
                 bit_vector_right = np.logical_and(bit_vector, masks[attribute][1])   # Equals the branch AND the parent's right child w.r.t. attribute.
@@ -389,8 +387,7 @@ class BranchBinary:
             if store and (not branch_left.complete):   # Equals the branch AND the parent's left child w.r.t. attribute.
                 branch_left.bit_vector = pack(np.logical_and(bit_vector, masks[attribute][0]))
 
-        self.children[attribute][0] = branch_left
-        self.children[attribute][1] = branch_right
+        self.children[attribute] = (branch_left, branch_right)
 
         value_children_complete = 0
         key = None                    # The key, in children_queue, of the most promising branch to explore.
@@ -401,7 +398,7 @@ class BranchBinary:
             value_children_complete += branch_left.value
 
         else:
-            children_queue[0] = branch_left
+            children_queue |= 1
             key = 0
             value_greedy_min = branch_left.value_greedy
 
@@ -409,7 +406,7 @@ class BranchBinary:
             value_children_complete += branch_right.value
 
         else:
-            children_queue[1] = branch_right
+            children_queue |= 2
             if branch_right.value_greedy < value_greedy_min:
                 key = 1
 
@@ -513,8 +510,8 @@ class LatticeBinary:
         branch = self.root
         sorted_branch, path, literals = [], [branch], []
         while (branch.children) and (not branch.complete):
-            attribute, children, key = branch.queue[0][2], branch.queue[0][3], branch.queue[0][4]
-            branch = children[key]
+            attribute, key = branch.queue[0][2], branch.queue[0][4]
+            branch = branch.children[attribute][key]
             sorted_branch.append(str((attribute, key)))
             literals.append((attribute, key))
             path.append(branch)
@@ -606,20 +603,24 @@ class LatticeBinary:
             value = value_complete
             value_greedy = value_complete
             value_greedy_min = np.inf
-            categories_to_discard = set()
-            for category, branch_child in children.items():
+            children_attribute = branch_parent.children[attribute]
+            categories_to_discard = 0
+            for category in (0, 1):
+                if not (children >> category) & 1:   # Bitmask of the incomplete children.
+                    continue
+
+                branch_child = children_attribute[category]
                 value += branch_child.value
                 value_greedy += branch_child.value_greedy
                 if branch_child.complete:
-                    categories_to_discard.add(category)
+                    categories_to_discard |= 1 << category
                     value_complete += branch_child.value
                     
                 elif branch_child.value_greedy < value_greedy_min:
                     value_greedy_min = branch_child.value_greedy
                     key = category
 
-            for category in categories_to_discard:
-                children.pop(category)
+            children &= ~categories_to_discard
     
             value_greedy = -lambd + value_greedy
             if value_greedy > branch_parent.value_greedy:
@@ -698,7 +699,7 @@ class LatticeBinary:
             else:
                 splits += 1
                 children_opt = branch.children[branch.attribute_opt]
-                for child in children_opt.values():
+                for child in children_opt:
                     queue.put(child)
                     
         return branches, splits
