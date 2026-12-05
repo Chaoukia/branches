@@ -3,6 +3,7 @@ import argparse
 import pandas as pd
 from branches import *
 from time import time
+from memory_usage import memory_report, memory_summary
 
 def summary(data, lambd=0.01, n=5000000, print_iter=10000, time_limit=300, encoding='ordinal', max_depth=np.inf, show_classes=True, compact=True, bit_vectors='none'):
     alg = Branches(data, encoding, max_depth, bit_vectors)
@@ -11,6 +12,7 @@ def summary(data, lambd=0.01, n=5000000, print_iter=10000, time_limit=300, encod
     time_execution = time() - start_time
     print('Execution time        : %.4f' %time_execution)
     print('Number of iterations  : %d' %iterations)
+    print('Memory at the end     : %s' %memory_summary())
     branches, splits = alg.lattice.infer()
     n_branches = len(branches)
     print('Number of branches    :', n_branches)

@@ -27,6 +27,7 @@ To add or upgrade a dependency, use ```uv add <package>``` or ```uv lock --upgra
     │   ├── branch_binary_multi.py   # Source file for classification problems with binary data.
     │   ├── branches.py              # Source file for the Branches algorithm.
     │   ├── bit_vectors.py           # Storage options of the bit vectors of the branches.
+    │   ├── memory_usage.py          # Memory used by the process and swap used, for progress reports.
     │   ├── experiments.py           # Source file for running the main experiments.
     │   ├── train.py                 # Source file for training Branches.
     │   └── tutorial.ipynb           # Tutorial .ipynb notebook.
@@ -109,6 +110,10 @@ Each branch contains a subset of the training data, represented by a bit vector 
 ```python
 alg = Branches(data, bit_vectors='packed')
 ```
+
+### Monitoring memory
+
+Every ```print_iter``` iterations, ```solve``` prints the memory used by the process and the swap used by the system, for example ```Iteration 20000 | Memory: 0.40 GB | Swap used: 0.00 GB```. When the memory approaches the RAM of the machine, macOS starts compressing memory and swapping, which slows the search down considerably, while Linux usually kills the process. Swap used growing during a run is the sign that the search has started swapping. On macOS the memory reported is the physical footprint of the process (as in Activity Monitor), on Linux its resident set size.
 
 The tutorial notebook ```src/tutorial.ipynb``` contains more examples on how to use Branches, especially with its micro-optimisation techniques that allow for significant computational gains. Open it with:
 ```

@@ -5,6 +5,7 @@ from branch_binary import *
 from branch_binary_multi import *
 from time import time
 from bit_vectors import check_mode
+from memory_usage import memory_report, memory_summary
 
 class Branches:
     """
@@ -69,7 +70,8 @@ class Branches:
         -----------------------
         lambd      : Float in ]0, 1[, the complexity parameter.
         n          : Int, maximum number of iterations.
-        print_iter : Int, number of iterations between two prints.
+        print_iter : Int, number of iterations between two prints. Each print reports the memory used by the process
+                     and the swap used by the system (see module memory_usage).
         time_limit : Int, Time limit in number of seconds.
         """
         
@@ -85,7 +87,7 @@ class Branches:
                 self.lattice.backpropagate(path, lambd)
                 
             if i%print_iter == 0:
-                print('Iteration %d' %i)
+                print('Iteration %d | %s' %(i, memory_report()))
                 if time() - start_time > time_limit:
                     print('Time Out.')
                     return i
@@ -110,7 +112,8 @@ class Branches:
         -----------------------
         lambd      : Float in [0, 1], the complexity parameter.
         n          : Int, maximum number of iterations.
-        print_iter : Int, number of iterations between two prints.
+        print_iter : Int, number of iterations between two prints. Each print reports the memory used by the process
+                     and the swap used by the system (see module memory_usage).
         time_limit : Int, Time limit in number of seconds.
         """
         
@@ -142,7 +145,7 @@ class Branches:
                 self.lattice.backpropagate(path, lambd)
                 
             if i%print_iter == 0:
-                print('Iteration %d' %i)
+                print('Iteration %d | %s' %(i, memory_report()))
                 if time() - start_time > time_limit:
                     print('Time Out.')
                     return i
@@ -167,7 +170,8 @@ class Branches:
         -----------------------
         lambd      : Float in [0, 1], the complexity parameter.
         n          : Int, maximum number of iterations.
-        print_iter : Int, number of iterations between two prints.
+        print_iter : Int, number of iterations between two prints. Each print reports the memory used by the process
+                     and the swap used by the system (see module memory_usage).
         time_limit : Int, Time limit in number of seconds.
         """
 
@@ -282,6 +286,7 @@ def summary(data, lambd=0.01, n=5000000, print_iter=10000, time_limit=300, encod
     iterations = alg.solve(lambd, n=n, print_iter=print_iter, time_limit=time_limit)
     print('Execution time        : %.4f' %(time() - start_time))
     print('Number of iterations  : %d' %iterations)
+    print('Memory at the end     : %s' %memory_summary())
     branches, splits = alg.lattice.infer()
     print('Number of branches    :', len(branches))
     print('Number of splits      :', splits)
