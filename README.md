@@ -26,6 +26,7 @@ To add or upgrade a dependency, use ```uv add <package>``` or ```uv lock --upgra
     │   ├── branch_binary.py         # Source file for binary classification problems with binary data.
     │   ├── branch_binary_multi.py   # Source file for classification problems with binary data.
     │   ├── branches.py              # Source file for the Branches algorithm.
+    │   ├── bit_vectors.py           # Storage options of the bit vectors of the branches.
     │   ├── experiments.py           # Source file for running the main experiments.
     │   ├── train.py                 # Source file for training Branches.
     │   └── tutorial.ipynb           # Tutorial .ipynb notebook.
@@ -99,6 +100,16 @@ svgling.draw_tree(tree)
 
 In a notebook, ```svgling.draw_tree(tree)``` displays the tree. To save it as an SVG file instead, use ```svgling.draw_tree(tree).saveas('tree.svg', pretty=True)```.
 
+### Storage of bit vectors
+
+Each branch contains a subset of the training data, represented by a bit vector (the indicator vector of the examples the branch contains). Since Branches keeps every explored branch in memory, how these bit vectors are stored matters on large datasets. The parameter ```bit_vectors``` of ```Branches``` offers two options, which lead to the exact same search and solution:
+- ```bit_vectors='none'``` (default): no bit vector is stored. A branch's bit vector is recomputed from its conjunction of rules when the branch is expanded. This is the most memory efficient option, and its computational overhead is small.
+- ```bit_vectors='packed'```: the bit vectors of the branches that may still be expanded are stored packed, with 1 bit per example, which avoids recomputing them at the cost of $n/8$ bytes per such branch, $n$ being the number of examples.
+
+```python
+alg = Branches(data, bit_vectors='packed')
+```
+
 The tutorial notebook ```src/tutorial.ipynb``` contains more examples on how to use Branches, especially with its micro-optimisation techniques that allow for significant computational gains. Open it with:
 ```
 uv run jupyter lab src/tutorial.ipynb
@@ -113,7 +124,7 @@ cd src
 uv run python train.py --path ../data/preprocessed/monk1.txt --lambd 0.01 --encoding binary --path_tree ../trees/monk1-tree.svg
 ```
 
-The script prints a summary that includes the objective, accuracy, number of splits and depth of the retrieved solution, along with the number of iterations and the runtime of Branches to terminate. The script also saves an SVG file of the solution in ```trees/monk1-tree.svg``` . The arguments are documented in ```src/train.py```.
+The script prints a summary that includes the objective, accuracy, number of splits and depth of the retrieved solution, along with the number of iterations and the runtime of Branches to terminate. The script also saves an SVG file of the solution in ```trees/monk1-tree.svg``` . The arguments are documented in ```src/train.py```; for example, ```--bit_vectors packed``` selects the storage option of the bit vectors.
 
 ### Important note:
 
@@ -141,7 +152,7 @@ cd src
 uv run python experiments.py
 ```
 
-The results are summarised and saved in ```results/experiments.csv```, and the tree of each experiment is saved in ```trees/```; both overwrite the files included in the repository. The full run takes about an hour, since several experiments reach the time limit of 5 minutes. These experiments build very large search graphs and can use several gigabytes of memory.
+The results are summarised and saved in ```results/experiments.csv```, and the tree of each experiment is saved in ```trees/```; both overwrite the files included in the repository. The full run takes about an hour, since several experiments reach the time limit of 5 minutes. These experiments build very large search graphs and can use several gigabytes of memory. Add ```--bit_vectors packed``` to store packed bit vectors instead of recomputing them (see [Storage of bit vectors](#storage-of-bit-vectors)).
 
 ## Empirical Evaluation
 
