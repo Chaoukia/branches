@@ -182,7 +182,7 @@ def object_size(branch):
     return size
 
 
-def account(dict_branches, n_total=None):
+def account(dict_branches, n_total=None, lattice=None):
     seen = set()
     comp = {k: 0 for k in ['bit_vector', 'attributes', 'children', 'queue', 'object', 'id_branch',
                            'scalars', 'n_classes', 'memo dict']}
@@ -203,6 +203,8 @@ def account(dict_branches, n_total=None):
         if attrs is None:
             attrs = getattr(branch, 'attributes_categories', None)
         comp['attributes'] += sizeof(attrs, seen)
+        if hasattr(attrs, 'mask'):   # Shared AttributeSet: count its tuple and bitmask once.
+            comp['attributes'] += sizeof(attrs.attributes, seen) + sizeof(attrs.mask, seen)
         comp['children'] += sizeof(branch.children, seen) + sum(sizeof(c, seen) for c in branch.children.values())
         q = sizeof(branch.queue, seen)
         for tup in branch.queue:
@@ -223,6 +225,8 @@ def account(dict_branches, n_total=None):
         states[st][0] += 1
         bv_by_state[st] += bv_size
 
+    if lattice is not None and hasattr(lattice, 'attribute_sets'):   # Cache of the shared sets of attributes.
+        comp['attributes'] += sizeof(lattice.attribute_sets, seen)
     total = sum(comp.values())
     return dict(comp=comp, total=total, states=states, bv_by_state=bv_by_state, n_total=n_total,
                 n_nodes=len(dict_branches), n_bv_stored=n_bv_stored)
@@ -271,7 +275,7 @@ def run(name, time_limit, n_iter, track, trace, bit_vectors='none'):
         traced = tracemalloc.get_traced_memory()[0] - base
         tracemalloc.stop()
     TRACKER.enabled = False
-    acc = account(alg.dict_branches, alg.n_total)
+    acc = account(alg.dict_branches, alg.n_total, alg.lattice)
     report(name, acc, iterations, runtime, traced, bit_vectors)
     if track:
         print('-- bit_vector reads (%d iterations)' % TRACKER.iteration)

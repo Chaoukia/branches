@@ -6,6 +6,7 @@ from nltk import Tree
 from queue import Queue
 from time import time
 from bit_vectors import check_mode, pack, unpack, from_literals
+from attribute_masks import mask_of, clear_masks, attributes_of
 
 dict_branches = {}
 """
@@ -26,10 +27,10 @@ class Branch:
     __slots__ fixes the attributes of the branches: it saves memory, as the search creates millions of them.
     """
     
-    __slots__ = ('id_branch', 'attributes_categories', 'bit_vector', 'depth', 'children', 'queue', 'attribute_opt', 'terminal',
+    __slots__ = ('id_branch', 'attributes', 'bit_vector', 'depth', 'children', 'queue', 'attribute_opt', 'terminal',
                  'complete', 'value', 'value_terminal', 'value_greedy', 'freq', 'pred')
     
-    def __init__(self, id_branch, attributes_categories, bit_vector, depth, max_depth):
+    def __init__(self, id_branch, attributes, bit_vector, depth, max_depth):
         """
         Description
         -----------------------
@@ -38,8 +39,8 @@ class Branch:
         Attributes & Parameters
         -----------------------
         id_branch             : String representing the branch.
-        attributes_categories : Dict: - keys   : Indices of the attributes to be considered for potential splits within the node.
-                                      - values : Number of categories of each attribute.
+        attributes            : Int, bitmask of the attributes to be considered for potential splits within the node
+                                (see module attribute_masks). Shared by the children of a split.
         bit_vector            : bytes or None, the packed indicator vector of the data that the branch contains (see module bit_vectors).
                                 Only stored with the 'packed' option and for branches that may still be expanded, None otherwise.
         depth                 : Int, the depth of the branch.
@@ -68,13 +69,13 @@ class Branch:
         """
         
         self.id_branch = id_branch
-        self.attributes_categories = attributes_categories
+        self.attributes = attributes
         self.bit_vector = bit_vector
         self.depth = depth
         self.children = {}
         self.queue = []
         self.attribute_opt = None
-        if self.attributes_categories and (self.depth < max_depth):
+        if self.attributes and (self.depth < max_depth):
             self.terminal = False
             self.complete = False
             
@@ -246,7 +247,7 @@ class Branch:
             
         self.queue = []
 
-    def split(self, X_branch, y_branch, lambd, sorted_branch, attribute, n_total, max_depth, bit_vector, store):
+    def split(self, X_branch, y_branch, lambd, sorted_branch, attribute, n_total, max_depth, bit_vector, store, categories, clear_masks):
         """
         Description
         -----------------------
@@ -258,20 +259,20 @@ class Branch:
         y_branch      : 1D np.array, class vector at the branch we want to split.
         lambd         : Float in [0, 1], the complexity parameter.
         sorted_branch : List of tuples (attribute, value) representing the branch. Sorted by the attribute.
-        attribute     : Int, the attribute to use for the split. Note that the attribute has to be among the keys of dictionary attributes_categories.
+        attribute     : Int, the attribute to use for the split. Note that the attribute has to be among the attributes of the branch.
         n_total       : Int, the total number of samples in the training set.
         max_depth     : Int, the maximum depth of the branches.
         bit_vector    : 1D np.array of booleans, indicator vector of the data that the branch contains.
         store         : Boolean, whether to store the packed bit vectors of the new children that may be expanded later.
+        categories    : Dict: - keys   : Indices of the attributes.
+                              - values : Number of categories of each attribute.
+        clear_masks   : List of Ints, mask & clear_masks[a] removes attribute a from bitmask mask (see module attribute_masks).
         
         Returns
         -----------------------
         """
         
-        try:
-            self.attributes_categories[attribute]
-            
-        except KeyError:
+        if not (self.attributes >> attribute) & 1:
             raise ValueError('Attribute %d has already been used when constructing the branch %s .' %(attribute, self.id_branch))
             
         try:
@@ -281,15 +282,14 @@ class Branch:
         except KeyError:
             self.children[attribute] = {}
             children_queue = {}      # The dictionary of incomplete children that we store in the queue.
-            attributes_categories_children = self.attributes_categories.copy()
-            attributes_categories_children.pop(attribute)
+            attributes_children = self.attributes & clear_masks[attribute]
             value_children, value_children_complete, value_children_greedy = 0, 0, 0
             key = None                    # The key, in children_queue, of the most promising branch to explore.
             value_greedy_min = np.inf     # Initialising the minimum value_greedy among the children branches to consider.
             if store:
                 bit_vector = bit_vector.copy()     # Indicator vector of the data not yet assigned to a child.
             
-            for category in range(self.attributes_categories[attribute]):
+            for category in range(categories[attribute]):
                 attribute_value_child = str((attribute, category))
                 sorted_branch_child = sorted(sorted_branch + [attribute_value_child])
                 id_branch_child = ''.join(sorted_branch_child)
@@ -308,7 +308,7 @@ class Branch:
                     X_branch = X_branch[indices]            # Data corresponding to the remaining children nodes.
                     y_branch = y_branch[indices]            # Data corresponding to the remaining children nodes.
 
-                    branch_child = Branch(id_branch_child, attributes_categories_children, None, self.depth + 1, max_depth)
+                    branch_child = Branch(id_branch_child, attributes_children, None, self.depth + 1, max_depth)
                     branch_child.evaluate(y_branch_child, lambd, n_total)   # When the branch is explored for the first time, we have to evaluate it.
                                                                             # Otherwise, its value has already been estimated and maybe updated through other routes.
                     if store and (not branch_child.complete):   # Complete branches are never expanded: their bit vector is never needed.
@@ -367,7 +367,9 @@ class Lattice:
         self.bit_vectors = bit_vectors
         self.masks = [[data[:, attribute] == category for category in range(attributes_categories[attribute])]
                       for attribute in range(len(attributes_categories))]
-        self.root = Branch('', attributes_categories, None, 0, max_depth)
+        self.n_attributes = len(attributes_categories)
+        self.clear_masks = clear_masks(self.n_attributes)   # Bitmasks of the remaining attributes (see module attribute_masks).
+        self.root = Branch('', mask_of(attributes_categories.keys()), None, 0, max_depth)
         self.dict_branches = dict_branches
 
 #    def initialise(self, data, lambd):
@@ -443,9 +445,10 @@ class Lattice:
 
         data_branch = data[bit_vector, :]
         store = (self.bit_vectors == 'packed')
-        for attribute in branch.attributes_categories:
+        for attribute in attributes_of(branch.attributes, self.n_attributes):
             X_branch, y_branch = data_branch[:, attribute], data_branch[:, -1]
-            branch.split(X_branch, y_branch, lambd, sorted_branch, attribute, n_total, self.max_depth, bit_vector, store)
+            branch.split(X_branch, y_branch, lambd, sorted_branch, attribute, n_total, self.max_depth, bit_vector, store,
+                         self.attributes_categories, self.clear_masks)
 
         value_max = -branch.queue[0][0] - lambd
         branch.set_value(value_max)

@@ -5,6 +5,7 @@ from nltk import Tree
 from queue import Queue
 from time import time
 from bit_vectors import check_mode, pack, unpack, from_literals
+from attribute_masks import mask_of, clear_masks, attributes_of
 
 dict_branches = {}
 """
@@ -37,8 +38,8 @@ class BranchMulti:
         Attributes & Parameters
         -----------------------
         id_branch        : String representing the branch.
-        attributes       : Set of the remaining attributes for potential splits.
-                                      - values : Number of categories of each attribute.
+        attributes       : Int, bitmask of the remaining attributes for potential splits (see module attribute_masks).
+                           Shared by the children of a split.
         bit_vector       : bytes or None, the packed indicator vector of the data that the branch contains (see module bit_vectors).
                            Only stored with the 'packed' option and for branches that may still be expanded, None otherwise.
         children         : Dict: - keys   : Splitting attribute.
@@ -212,7 +213,7 @@ class BranchMulti:
             
         self.queue = []
 
-    def split_(self, data, lambd, attribute, n_total, K, max_depth, store):
+    def split_(self, data, lambd, attribute, n_total, K, max_depth, store, clear_masks):
         """
         Description
         -----------------------
@@ -248,8 +249,7 @@ class BranchMulti:
         for tup in count:
             n_classes_right[tup[0]] = tup[1]
             
-        attributes_children = self.attributes.copy()
-        attributes_children.remove(attribute)
+        attributes_children = self.attributes & clear_masks[attribute]
         branch_right = BranchMulti(id_branch_right, attributes_children, None, K, self.depth + 1, max_depth)
         branch_right.evaluate(None, lambd, n_total, n_samples_right, n_classes_right)
         if store and (not branch_right.complete):   # Complete branches are never expanded: their bit vector is never needed.
@@ -292,7 +292,7 @@ class BranchMulti:
             self.attribute_opt = attribute
             self.value_greedy = value_children_greedy
 
-    def split(self, y, attribute, attribute_parent, parent, lambd, sorted_branch, n_total, K, max_depth, bit_vector, masks, store):
+    def split(self, y, attribute, attribute_parent, parent, lambd, sorted_branch, n_total, K, max_depth, bit_vector, masks, store, clear_masks):
         """
         Description
         -----------------------
@@ -310,6 +310,7 @@ class BranchMulti:
         bit_vector    : 1D np.array of booleans, indicator vector of the data that the branch contains.
         masks         : List such that masks[attribute][value] is the indicator vector of (data[:, attribute] == value).
         store         : Boolean, whether to store the packed bit vectors of the new children that may be expanded later.
+        clear_masks   : List of Ints, mask & clear_masks[a] removes attribute a from bitmask mask (see module attribute_masks).
 
         Returns
         -----------------------
@@ -357,8 +358,7 @@ class BranchMulti:
                 if (n_samples_right == self.n_samples) or (n_samples_right == 0):
                     return
 
-                attributes_children = self.attributes.copy()
-                attributes_children.remove(attribute)
+                attributes_children = self.attributes & clear_masks[attribute]
                 branch_right = BranchMulti(id_branch_right, attributes_children, None, K, self.depth + 1, max_depth)
                 
                 sorted_branch_sibling = sorted_branch[:-1] + [str((attribute_parent, 1 - int(sorted_branch[-1][-2])))]  # Sorted branch list of the sibling of the branch being split.
@@ -459,7 +459,9 @@ class LatticeMulti:
             mask_right = (data[:, attribute] == 1)
             self.masks.append((~mask_right, mask_right))
 
-        self.root = BranchMulti('', attributes, None, K, 0, max_depth)
+        self.n_attributes = data.shape[1] - 1
+        self.clear_masks = clear_masks(self.n_attributes)   # Bitmasks of the remaining attributes (see module attribute_masks).
+        self.root = BranchMulti('', mask_of(attributes), None, K, 0, max_depth)
         self.dict_branches = dict_branches
 
     def initialise(self, data, lambd):
@@ -473,8 +475,8 @@ class LatticeMulti:
         """
         
         self.root.evaluate(data[:, -1], lambd, self.n_total)
-        for attribute in self.root.attributes:
-            self.root.split_(data, lambd, attribute, self.n_total, self.K, self.max_depth, self.bit_vectors == 'packed')
+        for attribute in attributes_of(self.root.attributes, self.n_attributes):
+            self.root.split_(data, lambd, attribute, self.n_total, self.K, self.max_depth, self.bit_vectors == 'packed', self.clear_masks)
 
         if self.root.queue:
             value_max = -self.root.queue[0][0] - lambd
@@ -552,8 +554,8 @@ class LatticeMulti:
         store = (self.bit_vectors == 'packed')
         y = data[:, -1]
         attribute_parent = parent.queue[0][2]
-        for attribute in branch.attributes:
-            branch.split(y, attribute, attribute_parent, parent, lambd, sorted_branch, self.n_total, self.K, self.max_depth, bit_vector, self.masks, store)
+        for attribute in attributes_of(branch.attributes, self.n_attributes):
+            branch.split(y, attribute, attribute_parent, parent, lambd, sorted_branch, self.n_total, self.K, self.max_depth, bit_vector, self.masks, store, self.clear_masks)
 
         if branch.queue:
             value_max = -branch.queue[0][0] - lambd

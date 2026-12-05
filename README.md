@@ -28,6 +28,7 @@ To add or upgrade a dependency, use ```uv add <package>``` or ```uv lock --upgra
     │   ├── branches.py              # Source file for the Branches algorithm.
     │   ├── bit_vectors.py           # Storage options of the bit vectors of the branches.
     │   ├── memory_usage.py          # Memory used by the process and swap used, for progress reports.
+    │   ├── attribute_masks.py       # Remaining attributes of the branches, as bitmasks.
     │   ├── experiments.py           # Source file for running the main experiments.
     │   ├── train.py                 # Source file for training Branches.
     │   └── tutorial.ipynb           # Tutorial .ipynb notebook.
