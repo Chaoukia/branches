@@ -215,6 +215,31 @@ class Branch:
             else:    # If the branch can no longer be split because there are no more available attributes.
                 self.set_value(self.value_terminal)
             
+    def compact(self):
+        """
+        Description
+        -----------------------
+        Release the search structures of a complete branch. Once a branch is complete, the search never selects nor
+        expands it again, and only reads its value and statistics: its queue and the children of its non-optimal
+        attributes are no longer used. Only the children of the optimal attribute are kept, to retrieve the solution
+        (infer, predict and plot_tree), and none if the branch is terminal. The children themselves are not affected:
+        they remain in the memo, and in the children of their other parents.
+        
+        Parameters
+        -----------------------
+        
+        Returns
+        -----------------------
+        """
+        
+        if self.terminal or (self.attribute_opt is None):
+            self.children = {}
+            
+        else:
+            self.children = {self.attribute_opt: self.children[self.attribute_opt]}
+            
+        self.queue = []
+
     def split(self, X_branch, y_branch, lambd, sorted_branch, attribute, n_total, max_depth, bit_vector, store):
         """
         Description
@@ -424,6 +449,9 @@ class Lattice:
         if branch.value <= branch.value_terminal:
             branch.complete, branch.terminal = True, True
             branch.set_value(branch.value_terminal)
+
+        if branch.complete:
+            branch.compact()
                         
     def backpropagate(self, path, lambd):
         """
@@ -475,6 +503,9 @@ class Lattice:
 
             if not parent.queue[0][-2]:
                 parent.complete = True   # The parent branch is complete if its best set of children is composed of complete branches.
+
+            if parent.complete:
+                parent.compact()
                 
             branch = parent
             index_parent -= 1

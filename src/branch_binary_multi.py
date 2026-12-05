@@ -182,6 +182,31 @@ class BranchMulti:
             else:    # If the branch can no longer be split because there are no more available attributes.
                 self.set_value(self.value_terminal)
             
+    def compact(self):
+        """
+        Description
+        -----------------------
+        Release the search structures of a complete branch. Once a branch is complete, the search never selects nor
+        expands it again, and only reads its value and statistics: its queue and the children of its non-optimal
+        attributes are no longer used. Only the children of the optimal attribute are kept, to retrieve the solution
+        (infer, predict and plot_tree), and none if the branch is terminal. The children themselves are not affected:
+        they remain in the memo, and in the children of their other parents.
+        
+        Parameters
+        -----------------------
+        
+        Returns
+        -----------------------
+        """
+        
+        if self.terminal or (self.attribute_opt is None):
+            self.children = {}
+            
+        else:
+            self.children = {self.attribute_opt: self.children[self.attribute_opt]}
+            
+        self.queue = []
+
     def split_(self, data, lambd, attribute, n_total, K, max_depth, store):
         """
         Description
@@ -459,6 +484,9 @@ class LatticeMulti:
         else:
             self.root.complete, self.root.terminal = True, True
             self.root.set_value(self.root.value_terminal)
+
+        if self.root.complete:
+            self.root.compact()
         
     def select(self):
         """
@@ -535,6 +563,9 @@ class LatticeMulti:
         else:
             branch.complete, branch.terminal = True, True
             branch.set_value(branch.value_terminal)
+
+        if branch.complete:
+            branch.compact()
                         
     def update_parent(self, branch_parent, lambd):
         """
@@ -630,6 +661,9 @@ class LatticeMulti:
         while index_parent >= -length:
             branch_parent = path[index_parent]
             self.update_parent(branch_parent, lambd)
+            if branch_parent.complete:
+                branch_parent.compact()
+
             index_parent -= 1
             
     def infer(self):
