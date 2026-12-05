@@ -21,7 +21,12 @@ class BranchBinary:
     
     Class Attributes:
     -----------------------
+
+    __slots__ fixes the attributes of the branches: it saves memory, as the search creates millions of them.
     """
+    
+    __slots__ = ('id_branch', 'attributes', 'bit_vector', 'depth', 'attribute_opt', 'terminal', 'complete', 'value',
+                 'value_terminal', 'value_greedy', 'freq', 'pred', 'n_samples', 'n_ones', 'children', 'queue')
     
     def __init__(self, id_branch, attributes, bit_vector, depth, max_depth):
         """
@@ -145,7 +150,7 @@ class BranchBinary:
             self.freq = 0
 
         else:
-            s = np.count_nonzero(y)
+            s = int(np.count_nonzero(y))    # Python ints rather than numpy scalars: lighter, and faster arithmetic.
             self.n_ones = s
             if s > n_samples/2:
                 self.pred, pred_n = 1, s
@@ -239,12 +244,12 @@ class BranchBinary:
 
         # Constructing the right child.
         bit_vector_right = (X_branch == 1)
-        n_samples_right = np.count_nonzero(bit_vector_right)
+        n_samples_right = int(np.count_nonzero(bit_vector_right))
         if (n_samples_right == self.n_samples) or (n_samples_right == 0):
             return
         
         y_branch_right = y_branch[bit_vector_right]    # Data corresponding to the current child node.
-        n_ones_right = np.count_nonzero(y_branch_right)
+        n_ones_right = int(np.count_nonzero(y_branch_right))
         attributes_children = self.attributes.copy()
         attributes_children.remove(attribute)
         branch_right = BranchBinary(id_branch_right, attributes_children, None, self.depth + 1, max_depth)
@@ -350,7 +355,7 @@ class BranchBinary:
 
                 bit_vector_right = np.logical_and(bit_vector, masks[attribute][1])   # Equals the branch AND the parent's right child w.r.t. attribute.
                     
-                n_samples_right = np.count_nonzero(bit_vector_right)
+                n_samples_right = int(np.count_nonzero(bit_vector_right))
                 if (n_samples_right == self.n_samples) or (n_samples_right == 0):
                     return
 
@@ -372,7 +377,7 @@ class BranchBinary:
                         n_ones_right = parent.children[attribute][1].n_ones - parent.children[attribute_parent][1 - int(sorted_branch[-1][-2])].n_ones + branch_sibling_left.n_ones
 
                     except KeyError:
-                        n_ones_right = np.count_nonzero(y[bit_vector_right])
+                        n_ones_right = int(np.count_nonzero(y[bit_vector_right]))
 
                 branch_right.evaluate(None, lambd, n_total, n_samples_right, n_ones_right)
                 if store and (not branch_right.complete):

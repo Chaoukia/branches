@@ -39,6 +39,7 @@ class Tracker:
     def __init__(self):
         self.iteration = 0
         self.expanding = None      # Branch currently being expanded.
+        self.expanded = {}         # id(branch) -> iteration of its expansion (branches have __slots__: no new attributes).
         self.reads = {}            # category -> count
         self.enabled = False
 
@@ -47,7 +48,7 @@ class Tracker:
             return
         if branch is self.expanding:
             cat = 'own expansion'
-        elif getattr(branch, '_expanded_iter', None) is not None:
+        elif id(branch) in self.expanded:
             children = [c for d in branch.children.values() for c in d.values()]
             if children and all(c.children for c in children):
                 cat = "other's expansion, owner expanded AND all its children expanded"
@@ -63,22 +64,16 @@ class Tracker:
 TRACKER = Tracker()
 
 
-def _bv_get(self):
-    TRACKER.record(self)
-    return self._bv
-
-
-def _bv_set(self, value):
-    self._bv = value
+SLOT_DESCRIPTORS = {}
 
 
 def install_tracking(alg):
+    # The branch classes have __slots__: wrap the slot descriptor of bit_vector in a property that records the reads.
     for cls in BRANCH_CLASSES:
-        cls.bit_vector = property(_bv_get, _bv_set)
-    for branch in alg.dict_branches.values():   # Branches created before instrumentation (the root).
-        d = vars(branch)    # Only a handful of branches: materialising their __dict__ is negligible.
-        if 'bit_vector' in d:
-            branch._bv = d.pop('bit_vector')
+        slot = cls.__dict__['bit_vector']
+        SLOT_DESCRIPTORS[cls] = slot
+        cls.bit_vector = property(lambda self, slot=slot: (TRACKER.record(self), slot.__get__(self))[1],
+                                  lambda self, value, slot=slot: slot.__set__(self, value))
 
     lattice = alg.lattice
     select, expand = lattice.select, lattice.expand
@@ -91,7 +86,7 @@ def install_tracking(alg):
         TRACKER.expanding = branch
         out = expand(branch, *args, **kwargs)
         TRACKER.expanding = None
-        branch._expanded_iter = TRACKER.iteration
+        TRACKER.expanded[id(branch)] = TRACKER.iteration
         return out
 
     lattice.select, lattice.expand = select_tracked, expand_tracked
@@ -100,9 +95,8 @@ def install_tracking(alg):
 
 def uninstall_tracking():
     TRACKER.enabled = False
-    for cls in BRANCH_CLASSES:
-        if 'bit_vector' in cls.__dict__:
-            delattr(cls, 'bit_vector')
+    for cls, slot in SLOT_DESCRIPTORS.items():
+        cls.bit_vector = slot
 
 
 # --------------------------------------------------------------------------------------------
@@ -165,7 +159,10 @@ def object_size(branch):
         return OBJECT_SIZES[cls]
     except KeyError:
         pass
-    names = list(vars(branch))   # Materialises the __dict__ of this single branch only.
+    if hasattr(branch, '__dict__'):
+        names = list(vars(branch))   # Materialises the __dict__ of this single branch only.
+    else:   # __slots__: the attributes are stored in the object itself.
+        names = [name for name in cls.__slots__ if hasattr(branch, name)]
     k = 2000
     was_tracing = tracemalloc.is_tracing()
     if not was_tracing:

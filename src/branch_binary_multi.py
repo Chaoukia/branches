@@ -21,7 +21,12 @@ class BranchMulti:
     
     Class Attributes:
     -----------------------
+
+    __slots__ fixes the attributes of the branches: it saves memory, as the search creates millions of them.
     """
+    
+    __slots__ = ('id_branch', 'attributes', 'bit_vector', 'depth', 'attribute_opt', 'terminal', 'complete', 'value',
+                 'value_terminal', 'value_greedy', 'freq', 'pred', 'n_samples', 'n_classes', 'children', 'queue')
     
     def __init__(self, id_branch, attributes, bit_vector, K, depth, max_depth):
         """
@@ -122,8 +127,8 @@ class BranchMulti:
             self.n_samples = n_samples
             self.n_classes = n_classes
             pred = np.argmax(n_classes)
-            pred_n = n_classes[pred]
-            self.pred = pred
+            pred_n = float(n_classes[pred])   # Python numbers rather than numpy scalars: lighter, and faster arithmetic.
+            self.pred = int(pred)
             self.freq = n_samples/n_total
             value = pred_n/n_total
             self.value_terminal = value
@@ -143,7 +148,7 @@ class BranchMulti:
         else:
             count = Counter(y).most_common()
             pred, pred_n = count[0]
-            self.pred = pred
+            self.pred = int(pred)
             for tup in count:
                 self.n_classes[tup[0]] = tup[1]
 
@@ -233,7 +238,7 @@ class BranchMulti:
 
         # Constructing the right child.
         bit_vector_right = (X_branch == 1)
-        n_samples_right = np.count_nonzero(bit_vector_right)
+        n_samples_right = int(np.count_nonzero(bit_vector_right))
         if (n_samples_right == self.n_samples) or (n_samples_right == 0):
             return
         
@@ -348,7 +353,7 @@ class BranchMulti:
 
                 bit_vector_right = np.logical_and(bit_vector, masks[attribute][1])   # Equals the branch AND the parent's right child w.r.t. attribute.
                     
-                n_samples_right = np.count_nonzero(bit_vector_right)
+                n_samples_right = int(np.count_nonzero(bit_vector_right))
                 if (n_samples_right == self.n_samples) or (n_samples_right == 0):
                     return
 

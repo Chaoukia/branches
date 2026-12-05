@@ -1,3 +1,4 @@
+import gc
 import svgling
 import argparse
 from branch_ordinal import *
@@ -44,7 +45,7 @@ class Branches:
         self.bit_vectors = bit_vectors
         if encoding == 'ordinal':
             categories = [len(set(data[:, j])) for j in range(data.shape[1]-1)]
-            attributes_categories = dict(zip(np.arange(len(categories)), categories))
+            attributes_categories = dict(zip(range(len(categories)), categories))   # Python ints: the ids of the branches read '(3, 1)' rather than '(np.int64(3), 1)'.
             self.lattice = Lattice(attributes_categories, self.n_total, max_depth, data, bit_vectors)
             
         elif encoding == 'binary':
@@ -175,11 +176,21 @@ class Branches:
         time_limit : Int, Time limit in number of seconds.
         """
 
-        if self.encoding == 'ordinal':
-            return self.solve_ordinal(lambd, n, print_iter, time_limit)
+        # The search creates millions of objects but no reference cycles: they are all freed by reference counting.
+        # The cyclic garbage collector, which periodically traverses all of them, is therefore pure overhead
+        # (25-45% of the runtime): it is disabled during the search and restored afterwards.
+        gc_enabled = gc.isenabled()
+        gc.disable()
+        try:
+            if self.encoding == 'ordinal':
+                return self.solve_ordinal(lambd, n, print_iter, time_limit)
 
-        elif (self.encoding == 'binary') or (self.encoding == 'multi'):
-            return self.solve_binary(lambd, n, print_iter, time_limit)
+            elif (self.encoding == 'binary') or (self.encoding == 'multi'):
+                return self.solve_binary(lambd, n, print_iter, time_limit)
+
+        finally:
+            if gc_enabled:
+                gc.enable()
             
     def reinitialise(self):
         """

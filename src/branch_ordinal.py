@@ -22,7 +22,12 @@ class Branch:
     
     Class Attributes:
     -----------------------    
+
+    __slots__ fixes the attributes of the branches: it saves memory, as the search creates millions of them.
     """
+    
+    __slots__ = ('id_branch', 'attributes_categories', 'bit_vector', 'depth', 'children', 'queue', 'attribute_opt', 'terminal',
+                 'complete', 'value', 'value_terminal', 'value_greedy', 'freq', 'pred')
     
     def __init__(self, id_branch, attributes_categories, bit_vector, depth, max_depth):
         """
@@ -182,7 +187,8 @@ class Branch:
             self.value, self.value_terminal, self.value_greedy, self.freq = 0, 0, 0, 0
             
         else:
-            self.pred, pred_n = Counter(y).most_common(1)[0]   # pred_n is the number of correctly classified samples.
+            pred, pred_n = Counter(y).most_common(1)[0]   # pred_n is the number of correctly classified samples.
+            self.pred = int(pred)    # A Python int rather than a numpy scalar (lighter, and small ints are shared).
             self.set_freq(n_samples/n_total)
             self.set_value_terminal(pred_n/n_total)
             self.set_value_greedy(self.value_terminal)
