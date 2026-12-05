@@ -1,0 +1,26 @@
+[project]
+name = "branches"
+version = "0.1.0"
+description = "Branches: Efficiently Seeking Optimal Sparse Decision Trees with AO*"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+# The default interpreter is pinned to 3.14 in .python-version; 3.12 (the version used in the paper) remains supported.
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "scikit-learn>=1.4",
+    "nltk>=3.8",
+    "svgling>=0.4",
+]
+
+[dependency-groups]
+# Installed by default with `uv sync`; skip it with `uv sync --no-dev`.
+dev = [
+    "jupyter>=1.0",
+]
+
+[tool.uv]
+# The sources in src/ are scripts run from that directory, not an installable package.
+package = false
