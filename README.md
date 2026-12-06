@@ -19,8 +19,10 @@ To add or upgrade a dependency, use ```uv add <package>``` or ```uv lock --upgra
     ├── data                         # Data used for benchmarking.
     │   └── preprocessed             # Text files containing the preprocessed data.
     │       └── preprocessing.py     # .py script preprocessing the data.
+    ├── benchmarks                   # Validation and comparison of the memory-efficient implementation (see benchmarks/README.md).
     ├── results                      # Results of the experiments.
-    │   └── experiments.csv          # .csv file summarising the main experiments.
+    │   ├── experiments.csv          # .csv file summarising the main experiments.
+    │   └── memory_efficiency_comparison.csv  # Comparison of the original and current implementations.
     ├── src                          # Source files.
     │   ├── branch_ordinal.py        # Source file for classification problems with ordinally encoded data.
     │   ├── branch_binary.py         # Source file for binary classification problems with binary data.
@@ -29,6 +31,8 @@ To add or upgrade a dependency, use ```uv add <package>``` or ```uv lock --upgra
     │   ├── bit_vectors.py           # Storage options of the bit vectors of the branches.
     │   ├── memory_usage.py          # Memory used by the process and swap used, for progress reports.
     │   ├── attribute_masks.py       # Remaining attributes of the branches, as bitmasks.
+    │   ├── memory_profile.py        # Memory profiling of the search graph.
+    │   ├── class_counts.py          # Class counts of the branches with numpy.
     │   ├── experiments.py           # Source file for running the main experiments.
     │   ├── train.py                 # Source file for training Branches.
     │   └── tutorial.ipynb           # Tutorial .ipynb notebook.
@@ -159,6 +163,68 @@ uv run python experiments.py
 ```
 
 The results are summarised and saved in ```results/experiments.csv```, and the tree of each experiment is saved in ```trees/```; both overwrite the files included in the repository. The full run takes about an hour, since several experiments reach the time limit of 5 minutes. These experiments build very large search graphs and can use several gigabytes of memory. Add ```--bit_vectors packed``` to store packed bit vectors instead of recomputing them (see [Storage of bit vectors](#storage-of-bit-vectors)).
+
+## Memory efficiency
+
+Branches performs a Best-First Search: every explored branch is kept in memory until the search terminates, so on large datasets memory, rather than time, is often the limiting factor. This implementation reduces the memory used by each branch, and speeds up the search, with the techniques below. None of them changes the search: the explored branches, their values and the returned Decision Tree are the same as in the original implementation. The only exception is a tie-breaking rule: when two splits of a branch have exactly the same value, the attribute with the lowest index is now kept, so an equally good split can be recorded at such branches.
+
+- **Bit vectors are not stored.** A branch only needs the bit vector of its data when it is expanded, and this bit vector is the conjunction of the indicators of the branch's rules. By default it is recomputed at expansion from one precomputed indicator vector per (attribute, value); alternatively, ```bit_vectors='packed'``` stores it with 1 bit per example for the branches that may still be expanded (see [Storage of bit vectors](#storage-of-bit-vectors)).
+- **Complete branches are compacted.** Once a branch is complete, the search never selects nor expands it again: its queue and the children of its non-optimal attributes are released, and only the children of its optimal attribute are kept to retrieve the solution.
+- **Branch objects are lighter.** The branch classes use ```__slots__``` and store Python numbers rather than numpy scalars.
+- **No cyclic garbage collection during the search.** The search creates millions of objects but no reference cycles, so Python's cyclic garbage collector, which periodically traverses all the objects, is disabled during ```solve``` and restored afterwards.
+- **Remaining attributes are stored as bitmasks.** Instead of copying, at every split, the set of the attributes still available for further splits, each branch stores them as the bits of a single integer, shared by the children of a split.
+- **Children and queue entries are compact.** The children of a split are stored in a tuple indexed by the value of the splitting attribute, and the queue entries record the incomplete children as a bitmask instead of a dictionary.
+- **Class counts are compact.** The class counts of multiclass branches are tuples of integers rather than numpy arrays, and the proportion of examples of a branch is no longer stored.
+- **Branch identifiers are integers.** The identifier of a branch, used to share the branches reached through different paths, is the bitmask of its rules rather than a string built by sorting the rules: a child's identifier is its parent's with one more bit.
+- **Classes are counted with numpy.** The classes of the examples of a branch are counted with ```np.bincount``` rather than ```collections.Counter``` (except on very small branches, where ```Counter``` is faster).
+
+The table below reports the memory held by the search graph, measured with ```src/memory_profile.py```, as the techniques are applied one after the other (Python 3.14, ```bit_vectors='none'```). Every column explores exactly the same search graph. Counting the classes with numpy does not change the memory and is not shown.
+
+| Dataset (iterations) | Bit vectors not stored | + Compaction | + Lighter objects, no GC | + Attribute bitmasks | + Compact children and queues | + Compact class counts | + Integer identifiers | Total reduction |
+|---|---|---|---|---|---|---|---|---|
+| careval (456,452, complete) | 8.30 GB | 6.39 GB | 5.86 GB | 5.18 GB | 3.87 GB | 3.38 GB | 3.14 GB | -62% |
+| nursery (166,044, complete) | 6.11 GB | 4.98 GB | 4.65 GB | 3.79 GB | 2.91 GB | 2.60 GB | 2.46 GB | -60% |
+| tictactoe (150,000) | 5.29 GB | 4.49 GB | 4.13 GB | 3.05 GB | 2.16 GB | 2.05 GB | 1.93 GB | -63% |
+| balance-f (676,149, complete) | 4.66 GB | 3.00 GB | 2.73 GB | 2.51 GB | 1.93 GB | 1.68 GB | 1.53 GB | -67% |
+| mushroom (15,000) | 7.36 GB | 7.34 GB | 7.16 GB | 2.39 GB | 1.77 GB | 1.68 GB | 1.68 GB | -77% |
+| krvskp (20,000) | 6.31 GB | 6.24 GB | 6.06 GB | 2.17 GB | 1.50 GB | 1.43 GB | 1.38 GB | -78% |
+| lymph (30,000) | 5.01 GB | 4.93 GB | 4.68 GB | 2.53 GB | 1.86 GB | 1.63 GB | 1.57 GB | -69% |
+
+The first column already improves on the original implementation, which stored a bit vector of $n$ bytes for every branch: not storing them reduces the memory of the search graph by 11% to 89% depending on the number of examples $n$, for instance from 8.72 GB to 0.96 GB on nursery-f and from 2.18 GB to 1.05 GB on careval-f.
+
+### Comparison with the original implementation
+
+The original and the current implementations were run on all the experiments of ```src/experiments.py``` (time limit of 5 minutes), each experiment in its own process, with a memory limit of 16 GB (Python 3.14, ```bit_vectors='none'```, on an Apple silicon Mac with 24 GB of RAM). The results are in ```results/memory_efficiency_comparison.csv```, and the comparison can be reproduced with ```benchmarks/compare_full.py``` (see ```benchmarks/README.md```).
+
+**Validity.** The 23 experiments that terminate with both implementations return exactly the same solution (objective, accuracy, number of splits, leaves and depth), after the same number of iterations.
+
+**Efficiency.** On these experiments, the current implementation is 1.5 to 4 times faster (2.6 times on average), and uses up to 16 times less memory (peak memory of the process):
+
+| Experiment | Runtime (original) | Runtime (current) | Peak memory (original) | Peak memory (current) |
+|---|---|---|---|---|
+| nursery-f | 7.5 s | 2.1 s | 9.74 GB | 0.61 GB |
+| careval-f | 8.1 s | 2.6 s | 2.44 GB | 0.58 GB |
+| balance-f | 50.0 s | 17.3 s | 7.07 GB | 1.89 GB |
+| tictactoe-f | 6.9 s | 2.4 s | 2.48 GB | 0.72 GB |
+| zoo | 12.0 s | 3.6 s | 3.60 GB | 1.41 GB |
+| monk2 | 4.4 s | 1.5 s | 1.11 GB | 0.51 GB |
+| lymph-o | 3.3 s | 1.7 s | 0.82 GB | 0.41 GB |
+
+**Experiments that the original implementation could not finish.** On the 9 other experiments, the original implementation exceeds 16 GB of memory, within 14 to 84 seconds. The current implementation terminates on 5 of them and returns a proven optimal Decision Tree; on the 4 others, it also reaches 16 GB, but explores 3 to 15 times more iterations:
+
+| Experiment | Original implementation | Current implementation |
+|---|---|---|
+| nursery | 16 GB after 40,000 iterations | terminates in 13 s, 3.0 GB, objective 0.8127 |
+| careval | 16 GB after 380,000 iterations | terminates in 19 s, 3.6 GB, objective 0.8527 |
+| mushroom | 16 GB after 8,000 iterations | terminates in 46 s, 4.8 GB, objective 0.9552 |
+| tictactoe | 16 GB after 260,000 iterations | terminates in 47 s, 10.7 GB, objective 0.8507 |
+| balance | 16 GB after 690,000 iterations | terminates in 75 s, 11.4 GB, objective 0.7692 |
+| mushroom-f | 16 GB after 10,000 iterations | 16 GB after 154,000 iterations |
+| krvskp | 16 GB after 21,000 iterations | 16 GB after 213,000 iterations |
+| lymph | 16 GB after 80,000 iterations | 16 GB after 290,000 iterations |
+| lymph-f | 16 GB after 140,000 iterations | 16 GB after 470,000 iterations |
+
+For tictactoe and balance, these optimal objectives improve on the solutions reported in ```results/experiments.csv```, obtained when the time limit was reached (0.8162 and 0.7664).
 
 ## Empirical Evaluation
 
