@@ -1,65 +1,65 @@
-Experiment,Implementation,Status,Iterations,Runtime,Time to memory limit,Peak memory (GB),Objective,Accuracy,Splits,Leaves,Depth
-monk1-o,original,completed,61,0.003,,0.178,0.9,1.0,10,27,3
-monk1-o,current,completed,61,0.002,,0.176,0.9,1.0,10,27,3
-monk1,original,completed,146,0.012,,0.183,0.94,1.0,6,7,4
-monk1,current,completed,146,0.006,,0.178,0.94,1.0,6,7,4
-monk1-l,original,completed,117,0.006,,0.179,0.9299999999999999,1.0,7,8,5
-monk1-l,current,completed,117,0.003,,0.177,0.9299999999999999,1.0,7,8,5
-monk1-f,original,completed,2125,0.063,,0.2,0.983,1.0,17,18,7
-monk1-f,current,completed,2125,0.034,,0.185,0.983,1.0,17,18,7
-monk2-o,original,completed,1198,0.021,,0.18,0.955,1.0,45,99,6
-monk2-o,current,completed,1198,0.015,,0.177,0.955,1.0,45,99,6
-monk2,original,completed,60611,4.389,,1.107,0.968,1.0,32,33,6
-monk2,current,completed,60611,1.484,,0.514,0.968,1.0,32,33,6
-monk2-f,original,completed,28968,0.775,,0.315,0.933,1.0,67,68,9
-monk2-f,current,completed,28968,0.362,,0.221,0.933,1.0,67,68,9
-monk3-o,original,completed,157,0.006,,0.177,0.987,1.0,13,26,4
-monk3-o,current,completed,157,0.004,,0.176,0.987,1.0,13,26,4
-monk3,original,completed,14807,1.074,,0.475,0.985,1.0,15,16,8
-monk3,current,completed,14807,0.395,,0.294,0.985,1.0,15,16,8
-monk3-f,original,completed,3026,0.083,,0.205,0.983,1.0,17,18,7
-monk3-f,current,completed,3026,0.045,,0.188,0.983,1.0,17,18,7
-tictactoe-o,original,completed,3339,0.153,,0.217,0.7730375782881003,0.8580375782881002,17,35,5
-tictactoe-o,current,completed,3339,0.091,,0.184,0.7730375782881003,0.8580375782881002,17,35,5
-tictactoe,original,memory limit (16 GB),260000,,47.5,16.096,,,,,
-tictactoe,current,completed,812608,46.464,,10.734,0.8507202505219207,0.9457202505219207,19,20,6
-tictactoe-f,original,completed,74627,6.887,,2.485,0.8507202505219207,0.9457202505219207,19,20,6
-tictactoe-f,current,completed,74627,2.383,,0.717,0.8507202505219207,0.9457202505219207,19,20,6
-careval-o,original,completed,579,0.021,,0.182,0.8125231481481481,0.8825231481481481,14,39,4
-careval-o,current,completed,579,0.012,,0.177,0.8125231481481481,0.8825231481481481,14,39,4
-careval,original,memory limit (16 GB),380000,,53.3,16.138,,,,,
-careval,current,completed,456452,19.107,,3.643,0.8526620370370371,0.9276620370370371,15,16,8
-careval-f,original,completed,108640,8.074,,2.444,0.799212962962963,0.8692129629629629,14,15,8
-careval-f,current,completed,108640,2.584,,0.582,0.799212962962963,0.8692129629629629,14,15,8
-nursery-o,original,completed,195,0.082,,0.21,0.8221296296296297,0.8921296296296296,7,21,3
-nursery-o,current,completed,195,0.021,,0.183,0.8221296296296297,0.8921296296296296,7,21,3
-nursery,original,memory limit (16 GB),40000,,14.1,16.541,,,,,
-nursery,current,completed,166044,13.234,,2.971,0.8126851851851853,0.8726851851851852,6,7,6
-nursery-f,original,completed,48063,7.534,,9.739,0.7725925925925925,0.8425925925925926,7,8,4
-nursery-f,current,completed,48063,2.131,,0.606,0.7725925925925925,0.8425925925925926,7,8,4
-mushroom-o,original,completed,6,0.052,,0.186,0.9752289512555391,0.9852289512555391,1,9,1
-mushroom-o,current,completed,6,0.013,,0.186,0.9752289512555391,0.9852289512555391,1,9,1
-mushroom,original,memory limit (16 GB),8000,,18.1,16.673,,,,,
-mushroom,current,completed,36823,45.669,,4.773,0.9552289512555391,0.9852289512555391,3,4,3
-mushroom-f,original,memory limit (16 GB),10000,,18.1,16.958,,,,,
-mushroom-f,current,memory limit (16 GB),154000,,151.8,16.06,,,,,
-krvskp,original,memory limit (16 GB),21000,,21.1,17.205,,,,,
-krvskp,current,memory limit (16 GB),213000,,85.4,16.037,,,,,
-zoo-o,original,completed,1456,0.16,,0.218,0.993,1.0,7,12,5
-zoo-o,current,completed,1456,0.104,,0.189,0.993,1.0,7,12,5
-zoo,original,completed,39199,11.961,,3.595,0.992,1.0,8,9,6
-zoo,current,completed,39199,3.601,,1.408,0.992,1.0,8,9,6
-zoo-f,original,completed,4659,0.605,,0.366,0.992,1.0,8,9,7
-zoo-f,current,completed,4659,0.217,,0.251,0.992,1.0,8,9,7
-lymph-o,original,completed,16154,3.342,,0.821,0.8527027027027028,0.9527027027027027,10,41,4
-lymph-o,current,completed,16154,1.676,,0.408,0.8527027027027028,0.9527027027027027,10,41,4
-lymph,original,memory limit (16 GB),80000,,55.3,16.194,,,,,
-lymph,current,memory limit (16 GB),290000,,63.3,16.66,,,,,
-lymph-f,original,memory limit (16 GB),140000,,57.3,16.333,,,,,
-lymph-f,current,memory limit (16 GB),470000,,58.3,16.427,,,,,
-balance-o,original,completed,178,0.005,,0.177,0.7132,0.7632,10,41,3
-balance-o,current,completed,178,0.003,,0.176,0.7132,0.7632,10,41,3
-balance,original,memory limit (16 GB),690000,,84.4,16.165,,,,,
-balance,current,completed,1993643,74.515,,11.447,0.7692,0.8192,10,11,10
-balance-f,original,completed,676149,49.966,,7.068,0.6731999999999999,0.7232,10,11,10
-balance-f,current,completed,676149,17.321,,1.886,0.6731999999999999,0.7232,10,11,10
+Experiment,Implementation,Status,Iterations,Runtime,Peak memory (GB),Objective,Accuracy,Splits,Leaves,Depth
+monk1-o,original,completed,61,0.003,0.178,0.9,1.0,10,27,3
+monk1-o,current,completed,61,0.002,0.176,0.9,1.0,10,27,3
+monk1,original,completed,146,0.012,0.183,0.94,1.0,6,7,4
+monk1,current,completed,146,0.006,0.178,0.94,1.0,6,7,4
+monk1-l,original,completed,117,0.006,0.179,0.9299999999999999,1.0,7,8,5
+monk1-l,current,completed,117,0.003,0.177,0.9299999999999999,1.0,7,8,5
+monk1-f,original,completed,2125,0.063,0.2,0.983,1.0,17,18,7
+monk1-f,current,completed,2125,0.034,0.185,0.983,1.0,17,18,7
+monk2-o,original,completed,1198,0.021,0.18,0.955,1.0,45,99,6
+monk2-o,current,completed,1198,0.015,0.177,0.955,1.0,45,99,6
+monk2,original,completed,60611,4.389,1.107,0.968,1.0,32,33,6
+monk2,current,completed,60611,1.484,0.514,0.968,1.0,32,33,6
+monk2-f,original,completed,28968,0.775,0.315,0.933,1.0,67,68,9
+monk2-f,current,completed,28968,0.362,0.221,0.933,1.0,67,68,9
+monk3-o,original,completed,157,0.006,0.177,0.987,1.0,13,26,4
+monk3-o,current,completed,157,0.004,0.176,0.987,1.0,13,26,4
+monk3,original,completed,14807,1.074,0.475,0.985,1.0,15,16,8
+monk3,current,completed,14807,0.395,0.294,0.985,1.0,15,16,8
+monk3-f,original,completed,3026,0.083,0.205,0.983,1.0,17,18,7
+monk3-f,current,completed,3026,0.045,0.188,0.983,1.0,17,18,7
+tictactoe-o,original,completed,3339,0.153,0.217,0.7730375782881003,0.8580375782881002,17,35,5
+tictactoe-o,current,completed,3339,0.091,0.184,0.7730375782881003,0.8580375782881002,17,35,5
+tictactoe,original,memory limit (18 GB),297099,53.287,18.004,0.8325365344467641,0.9175365344467641,17,18,6
+tictactoe,current,completed,812608,46.253,10.733,0.8507202505219207,0.9457202505219207,19,20,6
+tictactoe-f,original,completed,74627,6.887,2.485,0.8507202505219207,0.9457202505219207,19,20,6
+tictactoe-f,current,completed,74627,2.383,0.717,0.8507202505219207,0.9457202505219207,19,20,6
+careval-o,original,completed,579,0.021,0.182,0.8125231481481481,0.8825231481481481,14,39,4
+careval-o,current,completed,579,0.012,0.177,0.8125231481481481,0.8825231481481481,14,39,4
+careval,original,memory limit (18 GB),439199,55.486,18.001,0.8526620370370371,0.9276620370370371,15,16,8
+careval,current,completed,456452,18.818,3.643,0.8526620370370371,0.9276620370370371,15,16,8
+careval-f,original,completed,108640,8.074,2.444,0.799212962962963,0.8692129629629629,14,15,8
+careval-f,current,completed,108640,2.584,0.582,0.799212962962963,0.8692129629629629,14,15,8
+nursery-o,original,completed,195,0.082,0.21,0.8221296296296297,0.8921296296296296,7,21,3
+nursery-o,current,completed,195,0.021,0.183,0.8221296296296297,0.8921296296296296,7,21,3
+nursery,original,memory limit (18 GB),46599,13.647,18.023,0.8126851851851853,0.8726851851851852,6,7,6
+nursery,current,completed,166044,12.823,2.971,0.8126851851851853,0.8726851851851852,6,7,6
+nursery-f,original,completed,48063,7.534,9.739,0.7725925925925925,0.8425925925925926,7,8,4
+nursery-f,current,completed,48063,2.131,0.606,0.7725925925925925,0.8425925925925926,7,8,4
+mushroom-o,original,completed,6,0.052,0.186,0.9752289512555391,0.9852289512555391,1,9,1
+mushroom-o,current,completed,6,0.013,0.186,0.9752289512555391,0.9852289512555391,1,9,1
+mushroom,original,memory limit (18 GB),9099,18.113,18.142,0.9552289512555391,0.9852289512555391,3,4,3
+mushroom,current,completed,36823,45.317,4.788,0.9552289512555391,0.9852289512555391,3,4,3
+mushroom-f,original,memory limit (18 GB),11199,17.811,18.099,0.9452289512555391,0.9852289512555391,4,5,3
+mushroom-f,current,memory limit (18 GB),178299,171.383,18.002,0.9452289512555391,0.9852289512555391,4,5,4
+krvskp,original,memory limit (18 GB),22499,19.496,18.057,0.9008635794743429,0.940863579474343,4,5,4
+krvskp,current,memory limit (18 GB),245599,94.628,18.003,0.9008635794743429,0.940863579474343,4,5,4
+zoo-o,original,completed,1456,0.16,0.218,0.993,1.0,7,12,5
+zoo-o,current,completed,1456,0.104,0.189,0.993,1.0,7,12,5
+zoo,original,completed,39199,11.961,3.595,0.992,1.0,8,9,6
+zoo,current,completed,39199,3.601,1.408,0.992,1.0,8,9,6
+zoo-f,original,completed,4659,0.605,0.366,0.992,1.0,8,9,7
+zoo-f,current,completed,4659,0.217,0.251,0.992,1.0,8,9,7
+lymph-o,original,completed,16154,3.342,0.821,0.8527027027027028,0.9527027027027027,10,41,4
+lymph-o,current,completed,16154,1.676,0.408,0.8527027027027028,0.9527027027027027,10,41,4
+lymph,original,memory limit (18 GB),99499,66.133,18.019,0.8286486486486486,0.8986486486486487,7,8,4
+lymph,current,memory limit (18 GB),325399,67.193,18.0,0.8321621621621622,0.9121621621621622,8,9,6
+lymph-f,original,memory limit (18 GB),163399,63.95,18.008,0.8154054054054054,0.9054054054054054,9,10,5
+lymph-f,current,memory limit (18 GB),526699,62.234,18.004,0.8154054054054054,0.9054054054054054,9,10,5
+balance-o,original,completed,178,0.005,0.177,0.7132,0.7632,10,41,3
+balance-o,current,completed,178,0.003,0.176,0.7132,0.7632,10,41,3
+balance,original,memory limit (18 GB),786299,96.111,18.002,0.7664,0.8064,8,9,8
+balance,current,completed,1993643,75.18,11.477,0.7692,0.8192,10,11,10
+balance-f,original,completed,676149,49.966,7.068,0.6731999999999999,0.7232,10,11,10
+balance-f,current,completed,676149,17.321,1.886,0.6731999999999999,0.7232,10,11,10

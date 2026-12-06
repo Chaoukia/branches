@@ -178,53 +178,99 @@ Branches performs a Best-First Search: every explored branch is kept in memory u
 - **Branch identifiers are integers.** The identifier of a branch, used to share the branches reached through different paths, is the bitmask of its rules rather than a string built by sorting the rules: a child's identifier is its parent's with one more bit.
 - **Classes are counted with numpy.** The classes of the examples of a branch are counted with ```np.bincount``` rather than ```collections.Counter``` (except on very small branches, where ```Counter``` is faster).
 
-The table below reports the memory held by the search graph, measured with ```src/memory_profile.py```, as the techniques are applied one after the other (Python 3.14, ```bit_vectors='none'```). Every column explores exactly the same search graph. Counting the classes with numpy does not change the memory and is not shown.
+The table below reports the memory held by the search graph, measured with ```src/memory_profile.py```, and the runtime of the search (the fastest of two runs, with ```benchmarks/stepwise.py```), as the techniques are applied one after the other (Python 3.14, ```bit_vectors='none'```; 1 GB = 1024³ bytes throughout). Every column explores exactly the same search graph, with the same number of iterations.
 
-| Dataset (iterations) | Bit vectors not stored | + Compaction | + Lighter objects, no GC | + Attribute bitmasks | + Compact children and queues | + Compact class counts | + Integer identifiers | Total reduction |
-|---|---|---|---|---|---|---|---|---|
-| careval (456,452, complete) | 8.30 GB | 6.39 GB | 5.86 GB | 5.18 GB | 3.87 GB | 3.38 GB | 3.14 GB | -62% |
-| nursery (166,044, complete) | 6.11 GB | 4.98 GB | 4.65 GB | 3.79 GB | 2.91 GB | 2.60 GB | 2.46 GB | -60% |
-| tictactoe (150,000) | 5.29 GB | 4.49 GB | 4.13 GB | 3.05 GB | 2.16 GB | 2.05 GB | 1.93 GB | -63% |
-| balance-f (676,149, complete) | 4.66 GB | 3.00 GB | 2.73 GB | 2.51 GB | 1.93 GB | 1.68 GB | 1.53 GB | -67% |
-| mushroom (15,000) | 7.36 GB | 7.34 GB | 7.16 GB | 2.39 GB | 1.77 GB | 1.68 GB | 1.68 GB | -77% |
-| krvskp (20,000) | 6.31 GB | 6.24 GB | 6.06 GB | 2.17 GB | 1.50 GB | 1.43 GB | 1.38 GB | -78% |
-| lymph (30,000) | 5.01 GB | 4.93 GB | 4.68 GB | 2.53 GB | 1.86 GB | 1.63 GB | 1.57 GB | -69% |
+| Dataset (iterations) | Bit vectors not stored (memory) | Bit vectors not stored (runtime) | + Compaction (memory) | + Compaction (runtime) | + Lighter objects, no GC (memory) | + Lighter objects, no GC (runtime) | + Attribute bitmasks (memory) | + Attribute bitmasks (runtime) | + Compact children and queues (memory) | + Compact children and queues (runtime) | + Compact class counts (memory) | + Compact class counts (runtime) | + Integer identifiers (memory) | + Integer identifiers (runtime) | + Class counts with numpy (memory) | + Class counts with numpy (runtime) | Total (memory) | Total (runtime) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| careval (456,452, complete) | 8.11 GB | 52.0 s | 6.24 GB | 52.3 s | 5.72 GB | 30.6 s | 5.05 GB | 31.0 s | 3.78 GB | 29.8 s | 3.30 GB | 26.1 s | 3.07 GB | 20.0 s | 3.07 GB | 18.7 s | -62% | -64% |
+| nursery (166,044, complete) | 5.97 GB | 38.3 s | 4.86 GB | 38.5 s | 4.54 GB | 25.7 s | 3.70 GB | 25.7 s | 2.84 GB | 25.0 s | 2.54 GB | 22.2 s | 2.41 GB | 18.9 s | 2.41 GB | 12.9 s | -60% | -66% |
+| tictactoe (150,000) | 5.16 GB | 24.1 s | 4.38 GB | 22.8 s | 4.03 GB | 11.9 s | 2.98 GB | 11.7 s | 2.11 GB | 11.3 s | 2.00 GB | 11.1 s | 1.89 GB | 8.2 s | 1.89 GB | 8.2 s | -63% | -66% |
+| balance-f (676,149, complete) | 4.55 GB | 49.3 s | 2.93 GB | 50.2 s | 2.67 GB | 26.6 s | 2.45 GB | 26.6 s | 1.88 GB | 25.1 s | 1.64 GB | 22.4 s | 1.49 GB | 17.8 s | 1.49 GB | 17.3 s | -67% | -65% |
+| mushroom (15,000) | 7.19 GB | 26.7 s | 7.17 GB | 25.3 s | 7.00 GB | 17.3 s | 2.33 GB | 16.7 s | 1.73 GB | 16.4 s | 1.64 GB | 16.3 s | 1.64 GB | 17.1 s | 1.64 GB | 17.1 s | -77% | -36% |
+| krvskp (20,000) | 6.17 GB | 14.6 s | 6.09 GB | 14.7 s | 5.92 GB | 7.8 s | 2.12 GB | 7.3 s | 1.46 GB | 7.1 s | 1.39 GB | 7.0 s | 1.35 GB | 6.8 s | 1.35 GB | 6.8 s | -78% | -53% |
+| lymph (30,000) | 4.90 GB | 17.8 s | 4.82 GB | 16.6 s | 4.57 GB | 10.1 s | 2.47 GB | 9.8 s | 1.82 GB | 9.5 s | 1.59 GB | 7.8 s | 1.53 GB | 6.8 s | 1.53 GB | 5.5 s | -69% | -69% |
 
-The first column already improves on the original implementation, which stored a bit vector of $n$ bytes for every branch: not storing them reduces the memory of the search graph by 11% to 89% depending on the number of examples $n$, for instance from 8.72 GB to 0.96 GB on nursery-f and from 2.18 GB to 1.05 GB on careval-f.
+The first column already improves on the original implementation, which stored a bit vector of $n$ bytes for every branch: not storing them reduces the memory of the search graph by 11% to 89% depending on the number of examples $n$, for instance from 8.52 GB to 0.93 GB on nursery-f and from 2.13 GB to 1.02 GB on careval-f.
 
 ### Comparison with the original implementation
 
-The original and the current implementations were run on all the experiments of ```src/experiments.py``` (time limit of 5 minutes), each experiment in its own process, with a memory limit of 16 GB (Python 3.14, ```bit_vectors='none'```, on an Apple silicon Mac with 24 GB of RAM). The results are in ```results/memory_efficiency_comparison.csv```, and the comparison can be reproduced with ```benchmarks/compare_full.py``` (see ```benchmarks/README.md```).
+The original and the current implementations were run on all the experiments of ```src/experiments.py``` (time limit of 5 minutes), each experiment in its own process, with a memory limit of 18 GB: like the time limit, the memory limit stops the search, and the best Decision Tree found so far is returned (Python 3.14, ```bit_vectors='none'```, on an Apple silicon Mac with 24 GB of RAM). The results are in ```results/memory_efficiency_comparison.csv```, and the comparison can be reproduced with ```benchmarks/compare_full.py``` (see ```benchmarks/README.md```).
 
-**Validity.** The 23 experiments that terminate with both implementations return exactly the same solution (objective, accuracy, number of splits, leaves and depth), after the same number of iterations.
+The first table below reports, for each experiment, the number of iterations, the runtime of the search and the peak memory of the process with both implementations; the second one reports the returned Decision Tree: its objective, its accuracy and its number of splits. A dagger (†) marks a run stopped by the memory limit: its iterations are those completed when it was stopped, its runtime is the time until it was stopped, and its Decision Tree is the best one found by then.
 
-**Efficiency.** On these experiments, the current implementation is 1.5 to 4 times faster (2.6 times on average), and uses up to 16 times less memory (peak memory of the process):
+- **Validity.** The 23 experiments that terminate with both implementations return exactly the same solution (objective, accuracy, number of splits, leaves and depth), after the same number of iterations.
+- **Efficiency.** On these experiments, the current implementation is 1.5 to 4 times faster (2.6 times on average), and uses up to 16 times less memory (nursery-f).
+- **Experiments that the original implementation could not finish.** On the 9 other experiments, the original implementation reaches the memory limit within 14 to 96 seconds. The current implementation terminates on 5 of them (tictactoe, careval, nursery, mushroom and balance) and proves the optimality of its Decision Tree; on the 4 others, it also reaches the memory limit, but after 3 to 16 times more iterations. Its Decision Trees are at least as good as those of the original implementation, and better on tictactoe (0.8507 against 0.8325), balance (0.7692 against 0.7664) and lymph (0.8322 against 0.8286). On careval, nursery and mushroom, the original implementation had already found the optimal Decision Tree when it was stopped, but could not prove its optimality.
 
-| Experiment | Runtime (original) | Runtime (current) | Peak memory (original) | Peak memory (current) |
-|---|---|---|---|---|
-| nursery-f | 7.5 s | 2.1 s | 9.74 GB | 0.61 GB |
-| careval-f | 8.1 s | 2.6 s | 2.44 GB | 0.58 GB |
-| balance-f | 50.0 s | 17.3 s | 7.07 GB | 1.89 GB |
-| tictactoe-f | 6.9 s | 2.4 s | 2.48 GB | 0.72 GB |
-| zoo | 12.0 s | 3.6 s | 3.60 GB | 1.41 GB |
-| monk2 | 4.4 s | 1.5 s | 1.11 GB | 0.51 GB |
-| lymph-o | 3.3 s | 1.7 s | 0.82 GB | 0.41 GB |
+| Dataset | Iterations (original) | Iterations (current) | Runtime (original) | Runtime (current) | Peak memory (original) | Peak memory (current) |
+|---|---|---|---|---|---|---|
+| monk1-o | 61 | 61 | 0.003 s | 0.002 s | 0.18 GB | 0.18 GB |
+| monk1 | 146 | 146 | 0.012 s | 0.006 s | 0.18 GB | 0.18 GB |
+| monk1-l | 117 | 117 | 0.006 s | 0.003 s | 0.18 GB | 0.18 GB |
+| monk1-f | 2,125 | 2,125 | 0.063 s | 0.034 s | 0.20 GB | 0.18 GB |
+| monk2-o | 1,198 | 1,198 | 0.021 s | 0.015 s | 0.18 GB | 0.18 GB |
+| monk2 | 60,611 | 60,611 | 4.4 s | 1.5 s | 1.11 GB | 0.51 GB |
+| monk2-f | 28,968 | 28,968 | 0.775 s | 0.362 s | 0.32 GB | 0.22 GB |
+| monk3-o | 157 | 157 | 0.006 s | 0.004 s | 0.18 GB | 0.18 GB |
+| monk3 | 14,807 | 14,807 | 1.1 s | 0.395 s | 0.47 GB | 0.29 GB |
+| monk3-f | 3,026 | 3,026 | 0.083 s | 0.045 s | 0.20 GB | 0.19 GB |
+| tictactoe-o | 3,339 | 3,339 | 0.153 s | 0.091 s | 0.22 GB | 0.18 GB |
+| tictactoe | 297,099 † | 812,608 | 53.3 s † | 46.3 s | 18.00 GB | 10.73 GB |
+| tictactoe-f | 74,627 | 74,627 | 6.9 s | 2.4 s | 2.48 GB | 0.72 GB |
+| careval-o | 579 | 579 | 0.021 s | 0.012 s | 0.18 GB | 0.18 GB |
+| careval | 439,199 † | 456,452 | 55.5 s † | 18.8 s | 18.00 GB | 3.64 GB |
+| careval-f | 108,640 | 108,640 | 8.1 s | 2.6 s | 2.44 GB | 0.58 GB |
+| nursery-o | 195 | 195 | 0.082 s | 0.021 s | 0.21 GB | 0.18 GB |
+| nursery | 46,599 † | 166,044 | 13.6 s † | 12.8 s | 18.02 GB | 2.97 GB |
+| nursery-f | 48,063 | 48,063 | 7.5 s | 2.1 s | 9.74 GB | 0.61 GB |
+| mushroom-o | 6 | 6 | 0.052 s | 0.013 s | 0.19 GB | 0.19 GB |
+| mushroom | 9,099 † | 36,823 | 18.1 s † | 45.3 s | 18.14 GB | 4.79 GB |
+| mushroom-f | 11,199 † | 178,299 † | 17.8 s † | 171.4 s † | 18.10 GB | 18.00 GB |
+| krvskp | 22,499 † | 245,599 † | 19.5 s † | 94.6 s † | 18.06 GB | 18.00 GB |
+| zoo-o | 1,456 | 1,456 | 0.160 s | 0.104 s | 0.22 GB | 0.19 GB |
+| zoo | 39,199 | 39,199 | 12.0 s | 3.6 s | 3.60 GB | 1.41 GB |
+| zoo-f | 4,659 | 4,659 | 0.605 s | 0.217 s | 0.37 GB | 0.25 GB |
+| lymph-o | 16,154 | 16,154 | 3.3 s | 1.7 s | 0.82 GB | 0.41 GB |
+| lymph | 99,499 † | 325,399 † | 66.1 s † | 67.2 s † | 18.02 GB | 18.00 GB |
+| lymph-f | 163,399 † | 526,699 † | 64.0 s † | 62.2 s † | 18.01 GB | 18.00 GB |
+| balance-o | 178 | 178 | 0.005 s | 0.003 s | 0.18 GB | 0.18 GB |
+| balance | 786,299 † | 1,993,643 | 96.1 s † | 75.2 s | 18.00 GB | 11.48 GB |
+| balance-f | 676,149 | 676,149 | 50.0 s | 17.3 s | 7.07 GB | 1.89 GB |
 
-**Experiments that the original implementation could not finish.** On the 9 other experiments, the original implementation exceeds 16 GB of memory, within 14 to 84 seconds. The current implementation terminates on 5 of them and returns a proven optimal Decision Tree; on the 4 others, it also reaches 16 GB, but explores 3 to 15 times more iterations:
-
-| Experiment | Original implementation | Current implementation |
-|---|---|---|
-| nursery | 16 GB after 40,000 iterations | terminates in 13 s, 3.0 GB, objective 0.8127 |
-| careval | 16 GB after 380,000 iterations | terminates in 19 s, 3.6 GB, objective 0.8527 |
-| mushroom | 16 GB after 8,000 iterations | terminates in 46 s, 4.8 GB, objective 0.9552 |
-| tictactoe | 16 GB after 260,000 iterations | terminates in 47 s, 10.7 GB, objective 0.8507 |
-| balance | 16 GB after 690,000 iterations | terminates in 75 s, 11.4 GB, objective 0.7692 |
-| mushroom-f | 16 GB after 10,000 iterations | 16 GB after 154,000 iterations |
-| krvskp | 16 GB after 21,000 iterations | 16 GB after 213,000 iterations |
-| lymph | 16 GB after 80,000 iterations | 16 GB after 290,000 iterations |
-| lymph-f | 16 GB after 140,000 iterations | 16 GB after 470,000 iterations |
-
-For tictactoe and balance, these optimal objectives improve on the solutions reported in ```results/experiments.csv```, obtained when the time limit was reached (0.8162 and 0.7664).
+| Dataset | Objective (original) | Objective (current) | Accuracy (original) | Accuracy (current) | Splits (original) | Splits (current) |
+|---|---|---|---|---|---|---|
+| monk1-o | 0.9000 | 0.9000 | 1.0000 | 1.0000 | 10 | 10 |
+| monk1 | 0.9400 | 0.9400 | 1.0000 | 1.0000 | 6 | 6 |
+| monk1-l | 0.9300 | 0.9300 | 1.0000 | 1.0000 | 7 | 7 |
+| monk1-f | 0.9830 | 0.9830 | 1.0000 | 1.0000 | 17 | 17 |
+| monk2-o | 0.9550 | 0.9550 | 1.0000 | 1.0000 | 45 | 45 |
+| monk2 | 0.9680 | 0.9680 | 1.0000 | 1.0000 | 32 | 32 |
+| monk2-f | 0.9330 | 0.9330 | 1.0000 | 1.0000 | 67 | 67 |
+| monk3-o | 0.9870 | 0.9870 | 1.0000 | 1.0000 | 13 | 13 |
+| monk3 | 0.9850 | 0.9850 | 1.0000 | 1.0000 | 15 | 15 |
+| monk3-f | 0.9830 | 0.9830 | 1.0000 | 1.0000 | 17 | 17 |
+| tictactoe-o | 0.7730 | 0.7730 | 0.8580 | 0.8580 | 17 | 17 |
+| tictactoe | 0.8325 † | 0.8507 | 0.9175 † | 0.9457 | 17 † | 19 |
+| tictactoe-f | 0.8507 | 0.8507 | 0.9457 | 0.9457 | 19 | 19 |
+| careval-o | 0.8125 | 0.8125 | 0.8825 | 0.8825 | 14 | 14 |
+| careval | 0.8527 † | 0.8527 | 0.9277 † | 0.9277 | 15 † | 15 |
+| careval-f | 0.7992 | 0.7992 | 0.8692 | 0.8692 | 14 | 14 |
+| nursery-o | 0.8221 | 0.8221 | 0.8921 | 0.8921 | 7 | 7 |
+| nursery | 0.8127 † | 0.8127 | 0.8727 † | 0.8727 | 6 † | 6 |
+| nursery-f | 0.7726 | 0.7726 | 0.8426 | 0.8426 | 7 | 7 |
+| mushroom-o | 0.9752 | 0.9752 | 0.9852 | 0.9852 | 1 | 1 |
+| mushroom | 0.9552 † | 0.9552 | 0.9852 † | 0.9852 | 3 † | 3 |
+| mushroom-f | 0.9452 † | 0.9452 † | 0.9852 † | 0.9852 † | 4 † | 4 † |
+| krvskp | 0.9009 † | 0.9009 † | 0.9409 † | 0.9409 † | 4 † | 4 † |
+| zoo-o | 0.9930 | 0.9930 | 1.0000 | 1.0000 | 7 | 7 |
+| zoo | 0.9920 | 0.9920 | 1.0000 | 1.0000 | 8 | 8 |
+| zoo-f | 0.9920 | 0.9920 | 1.0000 | 1.0000 | 8 | 8 |
+| lymph-o | 0.8527 | 0.8527 | 0.9527 | 0.9527 | 10 | 10 |
+| lymph | 0.8286 † | 0.8322 † | 0.8986 † | 0.9122 † | 7 † | 8 † |
+| lymph-f | 0.8154 † | 0.8154 † | 0.9054 † | 0.9054 † | 9 † | 9 † |
+| balance-o | 0.7132 | 0.7132 | 0.7632 | 0.7632 | 10 | 10 |
+| balance | 0.7664 † | 0.7692 | 0.8064 † | 0.8192 | 8 † | 10 |
+| balance-f | 0.6732 | 0.6732 | 0.7232 | 0.7232 | 10 | 10 |
 
 ## Empirical Evaluation
 

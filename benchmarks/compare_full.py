@@ -6,11 +6,17 @@ implementation (extracted from git) and once with the working tree. The parent p
 of each process every second (macOS: compressed memory included) to record its peak memory, and stops a run that
 exceeds the memory limit, so that the original implementation does not drive the machine into swapping.
 
-Usage: uv run python benchmarks/compare_full.py --out results.jsonl [--limit_gb 16] [names...]
+With --graceful, a run reaching the memory limit is not killed: the search is stopped, as at the time limit, and the
+best Decision Tree found so far is reported (see run_experiment.py); the parent only kills a run exceeding the limit by
+2 GB, as a safety net. A progress bar shows the runs done, the elapsed time and an ETA (using the durations of a
+previous run of the comparison if --eta_from is given).
+
+Usage: uv run python benchmarks/compare_full.py --out results.jsonl [--limit_gb 16] [--graceful] [--eta_from old.jsonl] [names...]
 """
 import os, re, sys, json, time, ctypes, ctypes.util, subprocess, argparse
 p = argparse.ArgumentParser(); p.add_argument('--out', required=True); p.add_argument('--limit_gb', type=float, default=16)
-p.add_argument('--original_ref', default='a700002'); p.add_argument('names', nargs='*')
+p.add_argument('--original_ref', default='a700002'); p.add_argument('--graceful', action='store_true')
+p.add_argument('--eta_from', default=None); p.add_argument('names', nargs='*')
 args = p.parse_args()
 B = os.path.dirname(os.path.abspath(__file__)); R = os.path.dirname(B)
 sys.path.insert(0, os.path.join(R, 'src'))
@@ -36,11 +42,38 @@ def python_child(proc):
     out = subprocess.run(['pgrep', '-P', str(proc.pid)], capture_output=True, text=True).stdout.split()
     return int(out[0]) if out else None
 
-limit = args.limit_gb * 1024**3
+limit = (args.limit_gb + (2 if args.graceful else 0)) * 1024**3   # Hard kill: at the limit, or 2 GB above it as a safety net.
+todo = [(name, version, src) for name in (args.names or list(arguments)) for version, src in [('original', ORIG), ('current', os.path.join(R, 'src'))]]
+previous = {}
+if args.eta_from:
+    for l in open(args.eta_from):
+        r = json.loads(l); previous[(r['name'], r['version'])] = r['wall']
+t_start = time.time()
+
+
+def fmt(seconds):
+    m, s_ = divmod(int(seconds), 60)
+    return '%dm%02ds' % (m, s_)
+
+
+def progress(done, current):
+    elapsed = time.time() - t_start
+    mean = elapsed / done if done else 60
+    remaining = sum(previous.get((n, v), mean) for n, v, _ in todo[done:])
+    width = 40; filled = int(width * done / len(todo))
+    sys.stdout.write('\r\033[K[%s%s] %2d/%d (%3.0f%%) | elapsed %s | ETA %s | %s' % ('#' * filled, '.' * (width - filled), done, len(todo),
+                     100 * done / len(todo), fmt(elapsed), fmt(remaining) if (done or previous) else '?', current))
+    sys.stdout.flush()
+
+
+print('%d runs, memory limit %g GB (%s).\n' % (len(todo), args.limit_gb, 'search stopped and best tree reported' if args.graceful else 'run killed'))
 with open(args.out, 'a') as f:
-    for name in (args.names or list(arguments)):
-        for version, src in [('original', ORIG), ('current', os.path.join(R, 'src'))]:
+    for done, (name, version, src) in enumerate(todo):
+        if True:
+            progress(done, 'running: %s, %s' % (name, version))
             cmd = ['uv', 'run', '--project', R, 'python', '-u', os.path.join(B, 'run_experiment.py'), '--src', src, '--name', name]
+            if args.graceful:
+                cmd += ['--memory_limit_gb', str(args.limit_gb)]
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             peak, pid, killed, t0 = 0, None, False, time.time()
             while proc.poll() is None:
@@ -53,15 +86,21 @@ with open(args.out, 'a') as f:
                 time.sleep(1)
             out, err = proc.communicate()
             res = dict(name=name, version=version, peak_gb=peak / 1024**3, wall=time.time() - t0)
-            progress = re.findall(r'^Iteration (\d+)', out, flags=re.M)
-            res['last_iteration_printed'] = int(progress[-1]) if progress else 0
+            printed = re.findall(r'^Iteration (\d+)', out, flags=re.M)
+            res['last_iteration_printed'] = int(printed[-1]) if printed else 0
             if killed:
                 res['status'] = 'memory limit (%g GB) exceeded' % args.limit_gb
             elif proc.returncode != 0:
                 res.update(status='error', error=err[-1000:])
             else:
                 res.update(json.loads(out.strip().splitlines()[-1]))
-                res['status'] = 'completed' if res['completed'] else 'timeout'
-                res['peak_gb'] = max(res['peak_gb'], res['max_rss_gb'])   # Short runs end before the first sample.
+                if res.get('stopped_by_memory'):
+                    res['status'] = 'memory limit (%g GB) reached, search stopped' % args.limit_gb
+                else:
+                    res['status'] = 'completed' if res['completed'] else 'timeout'
+                res['peak_gb'] = max(res['peak_gb'], res['max_rss_gb'], res.get('footprint_gb') or 0)   # Short runs end before the first sample.
             f.write(json.dumps(res) + '\n'); f.flush()
-            print('%-12s %-8s %-28s peak %6.2f GB  wall %5.0fs' % (name, version, res['status'], res['peak_gb'], res['wall']), flush=True)
+            sys.stdout.write('\r\033[K%-12s %-8s %-48s peak %6.2f GB  wall %5.0fs  objective %s\n' % (
+                name, version, res['status'], res['peak_gb'], res['wall'], '%.4f' % res['objective'] if 'objective' in res else '-'))
+    progress(len(todo), 'done')
+    print('\n\nFinished in %s. Results: %s' % (fmt(time.time() - t_start), args.out))
