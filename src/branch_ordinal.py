@@ -38,7 +38,8 @@ class Branch:
 
         Attributes & Parameters
         -----------------------
-        id_branch             : String representing the branch.
+        id_branch             : Int, unique representation of the branch: the bitmask of its literals (attribute, value),
+                                bit offsets[attribute] + value (see Lattice). 0 for the root.
         attributes            : Int, bitmask of the attributes to be considered for potential splits within the node
                                 (see module attribute_masks). Shared by the children of a split.
         bit_vector            : bytes or None, the packed indicator vector of the data that the branch contains (see module bit_vectors).
@@ -230,7 +231,7 @@ class Branch:
             
         self.queue = []
 
-    def split(self, X_branch, y_branch, lambd, sorted_branch, attribute, n_total, max_depth, bit_vector, store, categories, clear_masks):
+    def split(self, X_branch, y_branch, lambd, attribute, n_total, max_depth, bit_vector, store, categories, clear_masks, literal_bits):
         """
         Description
         -----------------------
@@ -241,7 +242,6 @@ class Branch:
         X_branch      : 1D np.array, attribute vector at the branch we want to split.
         y_branch      : 1D np.array, class vector at the branch we want to split.
         lambd         : Float in [0, 1], the complexity parameter.
-        sorted_branch : List of tuples (attribute, value) representing the branch. Sorted by the attribute.
         attribute     : Int, the attribute to use for the split. Note that the attribute has to be among the attributes of the branch.
         n_total       : Int, the total number of samples in the training set.
         max_depth     : Int, the maximum depth of the branches.
@@ -250,6 +250,7 @@ class Branch:
         categories    : Dict: - keys   : Indices of the attributes.
                               - values : Number of categories of each attribute.
         clear_masks   : List of Ints, mask & clear_masks[a] removes attribute a from bitmask mask (see module attribute_masks).
+        literal_bits  : List such that literal_bits[attribute][value] is the bit of the literal (attribute, value) in the ids.
         
         Returns
         -----------------------
@@ -273,9 +274,7 @@ class Branch:
                 bit_vector = bit_vector.copy()     # Indicator vector of the data not yet assigned to a child.
             
             for category in range(categories[attribute]):
-                attribute_value_child = str((attribute, category))
-                sorted_branch_child = sorted(sorted_branch + [attribute_value_child])
-                id_branch_child = ''.join(sorted_branch_child)
+                id_branch_child = self.id_branch | literal_bits[attribute][category]
 
                 try:
                     branch_child = dict_branches[id_branch_child]
@@ -353,7 +352,12 @@ class Lattice:
                       for attribute in range(len(attributes_categories))]
         self.n_attributes = len(attributes_categories)
         self.clear_masks = clear_masks(self.n_attributes)   # Bitmasks of the remaining attributes (see module attribute_masks).
-        self.root = Branch('', mask_of(attributes_categories.keys()), None, 0, max_depth)
+        # Ids of the branches: bitmasks of their literals, the literal (attribute, category) being bit offsets[attribute] + category.
+        offsets = np.cumsum([0] + [attributes_categories[attribute] for attribute in range(self.n_attributes)]).tolist()
+        self.literal_bits = [[1 << (offsets[attribute] + category) for category in range(attributes_categories[attribute])]
+                             for attribute in range(self.n_attributes)]
+        self.literal_of_bit = [(attribute, category) for attribute in range(self.n_attributes) for category in range(attributes_categories[attribute])]
+        self.root = Branch(0, mask_of(attributes_categories.keys()), None, 0, max_depth)
         self.dict_branches = dict_branches
 
 #    def initialise(self, data, lambd):
@@ -381,24 +385,21 @@ class Lattice:
         Returns
         -----------------------
         branch        : Branch, the selected branch.
-        sorted_branch : List of tuples (attribute, value) representing the branch. Sorted by the attribute.
         path          : List of the branches on the selection path.
         literals      : List of tuples (attribute, value), the literals of the branch in the order of the selection path.
         """
         
         branch = self.root
-        sorted_branch, path, literals = [], [branch], []
+        path, literals = [branch], []
         while (branch.children) and (not branch.complete):
             attribute, key = branch.queue[0][2], branch.queue[0][4]
             branch = branch.children[attribute][key]
-            sorted_branch.append(str((attribute, key)))
             literals.append((attribute, key))
             path.append(branch)
             
-        sorted_branch.sort()
-        return branch, sorted_branch, path, literals
+        return branch, path, literals
     
-    def expand(self, branch, data, lambd, sorted_branch, literals):
+    def expand(self, branch, data, lambd, literals):
         """
         Description
         -----------------------
@@ -409,7 +410,6 @@ class Lattice:
         branch        : Branch, the branch to expand.
         data          : 2D np.array, data matrix, the last column is the class vector.
         lambd         : Float in [0, 1], the complexity parameter.
-        sorted_branch : List of tuples (attribute, value) representing the branch. Sorted by the attribute.
         literals      : List of tuples (attribute, value), the literals of the branch.
         
         Returns
@@ -431,8 +431,8 @@ class Lattice:
         store = (self.bit_vectors == 'packed')
         for attribute in attributes_of(branch.attributes, self.n_attributes):
             X_branch, y_branch = data_branch[:, attribute], data_branch[:, -1]
-            branch.split(X_branch, y_branch, lambd, sorted_branch, attribute, n_total, self.max_depth, bit_vector, store,
-                         self.attributes_categories, self.clear_masks)
+            branch.split(X_branch, y_branch, lambd, attribute, n_total, self.max_depth, bit_vector, store,
+                         self.attributes_categories, self.clear_masks, self.literal_bits)
 
         value_max = -branch.queue[0][0] - lambd
         branch.set_value(value_max)

@@ -80,11 +80,11 @@ class Branches:
         self.lattice.root.evaluate(self.data[:, -1], lambd, self.n_total)
         i=1
         while (i <= n) and (not self.lattice.root.complete):
-            branch, sorted_branch, path, literals = self.lattice.select()
+            branch, path, literals = self.lattice.select()
             if branch.complete:
                 self.lattice.backpropagate(path, lambd)
             else:
-                self.lattice.expand(branch, self.data, lambd, sorted_branch, literals)
+                self.lattice.expand(branch, self.data, lambd, literals)
                 self.lattice.backpropagate(path, lambd)
                 
             if i%print_iter == 0:
@@ -122,26 +122,24 @@ class Branches:
         self.lattice.initialise(self.data, lambd)
         i=1
         while (i <= n) and (not self.lattice.root.complete):
-            branch, sorted_branch, path, literals = self.lattice.select()
+            branch, path, literals = self.lattice.select()
             branch_parent = path[-2]
             _, value_complete, attribute, children, key = branch_parent.queue[0]   # The tuple in the queue that includes branch.
             branch_sibling = branch_parent.children[attribute][1 - key]
             if branch.complete:
                 # If the sibling is not complete and has not been expanded yet.
                 if (not branch_sibling.complete) and (not branch_sibling.children):
-                    sorted_branch_sibling = sorted_branch[:-1] + [str((attribute, 1 - key))]
                     literals_sibling = literals[:-1] + [(attribute, 1 - key)]
-                    self.lattice.expand(branch_sibling, path[-2], self.data, lambd, sorted_branch_sibling, literals_sibling)
+                    self.lattice.expand(branch_sibling, path[-2], self.data, lambd, literals_sibling)
                     
                 self.lattice.backpropagate(path, lambd)
 
             else:
-                self.lattice.expand(branch, path[-2], self.data, lambd, sorted_branch, literals)
+                self.lattice.expand(branch, path[-2], self.data, lambd, literals)
                 # If the sibling is not complete and has not been expanded yet.
                 if (not branch_sibling.complete) and (not branch_sibling.children):
-                    sorted_branch_sibling = sorted_branch[:-1] + [str((attribute, 1 - key))]
                     literals_sibling = literals[:-1] + [(attribute, 1 - key)]
-                    self.lattice.expand(branch_sibling, path[-2], self.data, lambd, sorted_branch_sibling, literals_sibling)
+                    self.lattice.expand(branch_sibling, path[-2], self.data, lambd, literals_sibling)
                     
                 self.lattice.backpropagate(path, lambd)
                 
