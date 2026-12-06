@@ -1,6 +1,6 @@
 import numpy as np
 import heapq
-from collections import Counter
+from class_counts import majority, class_counts
 from functools import lru_cache
 from operator import add, sub
 
@@ -9,29 +9,6 @@ from operator import add, sub
 def zeros(K):
     """The class counts of an empty branch, shared: (0, ..., 0) of length K."""
     return (0,) * K
-
-
-def counts_of(count, K):
-    """
-    Description
-    -----------------------
-    Class counts as a tuple of ints.
-
-    Parameters
-    -----------------------
-    count : Iterable of tuples (class, number of examples), as returned by Counter.most_common.
-    K     : Int, the number of classes.
-
-    Returns
-    -----------------------
-    Tuple of Ints of length K, the kth entry is the number of examples of class k.
-    """
-
-    counts = [0] * K
-    for k, n in count:
-        counts[k] = n
-
-    return tuple(counts)
 from nltk import Tree
 from queue import Queue
 from time import time
@@ -175,10 +152,7 @@ class BranchMulti:
             return 0
 
         else:
-            count = Counter(y).most_common()
-            pred, pred_n = count[0]
-            self.pred = int(pred)
-            self.n_classes = counts_of(count, len(self.n_classes))
+            self.pred, pred_n, self.n_classes = majority(y, len(self.n_classes))
 
             value = pred_n/n_total
             self.value_terminal = value
@@ -271,7 +245,7 @@ class BranchMulti:
             return
         
         y_branch_right = y_branch[bit_vector_right]    # Data corresponding to the current child node.
-        n_classes_right = counts_of(Counter(y_branch_right).most_common(), K)
+        n_classes_right = class_counts(y_branch_right, K)
             
         attributes_children = self.attributes & clear_masks[attribute]
         branch_right = BranchMulti(id_branch_right, attributes_children, None, K, self.depth + 1, max_depth)
@@ -398,7 +372,7 @@ class BranchMulti:
                         n_classes_right = tuple(map(add, map(sub, parent.children[attribute][1].n_classes, parent.children[attribute_parent][1 - value_parent].n_classes), branch_sibling_left.n_classes))
 
                     except KeyError:
-                        n_classes_right = counts_of(Counter(y[bit_vector_right]).most_common(), K)
+                        n_classes_right = class_counts(y[bit_vector_right], K)
 
                 branch_right.evaluate(None, lambd, n_total, n_samples_right, n_classes_right)
                 if store and (not branch_right.complete):

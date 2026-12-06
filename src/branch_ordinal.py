@@ -1,7 +1,7 @@
 import numpy as np
 import heapq
 import warnings
-from collections import Counter
+from class_counts import majority
 from nltk import Tree
 from queue import Queue
 from time import time
@@ -172,8 +172,7 @@ class Branch:
             return 0
             
         else:
-            pred, pred_n = Counter(y).most_common(1)[0]   # pred_n is the number of correctly classified samples.
-            self.pred = int(pred)    # A Python int rather than a numpy scalar (lighter, and small ints are shared).
+            self.pred, pred_n, _ = majority(y)   # pred_n is the number of correctly classified samples.
             self.set_value_terminal(pred_n/n_total)
             self.set_value_greedy(self.value_terminal)
             return n_samples/n_total
