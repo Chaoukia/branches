@@ -19,13 +19,20 @@ To add or upgrade a dependency, use ```uv add <package>``` or ```uv lock --upgra
     ├── data                         # Data used for benchmarking.
     │   └── preprocessed             # Text files containing the preprocessed data.
     │       └── preprocessing.py     # .py script preprocessing the data.
+    ├── benchmarks                   # Validation and comparison of the memory-efficient implementation (see benchmarks/README.md).
     ├── results                      # Results of the experiments.
-    │   └── experiments.csv          # .csv file summarising the main experiments.
+    │   ├── experiments.csv          # .csv file summarising the main experiments.
+    │   └── memory_efficiency_comparison.csv  # Comparison of the original and current implementations.
     ├── src                          # Source files.
     │   ├── branch_ordinal.py        # Source file for classification problems with ordinally encoded data.
     │   ├── branch_binary.py         # Source file for binary classification problems with binary data.
     │   ├── branch_binary_multi.py   # Source file for classification problems with binary data.
     │   ├── branches.py              # Source file for the Branches algorithm.
+    │   ├── bit_vectors.py           # Storage options of the bit vectors of the branches.
+    │   ├── memory_usage.py          # Memory used by the process and swap used, for progress reports.
+    │   ├── attribute_masks.py       # Remaining attributes of the branches, as bitmasks.
+    │   ├── memory_profile.py        # Memory profiling of the search graph.
+    │   ├── class_counts.py          # Class counts of the branches with numpy.
     │   ├── experiments.py           # Source file for running the main experiments.
     │   ├── train.py                 # Source file for training Branches.
     │   └── tutorial.ipynb           # Tutorial .ipynb notebook.
@@ -99,6 +106,20 @@ svgling.draw_tree(tree)
 
 In a notebook, ```svgling.draw_tree(tree)``` displays the tree. To save it as an SVG file instead, use ```svgling.draw_tree(tree).saveas('tree.svg', pretty=True)```.
 
+### Storage of bit vectors
+
+Each branch contains a subset of the training data, represented by a bit vector (the indicator vector of the examples the branch contains). Since Branches keeps every explored branch in memory, how these bit vectors are stored matters on large datasets. The parameter ```bit_vectors``` of ```Branches``` offers two options, which lead to the exact same search and solution:
+- ```bit_vectors='none'``` (default): no bit vector is stored. A branch's bit vector is recomputed from its conjunction of rules when the branch is expanded. This is the most memory efficient option, and its computational overhead is small.
+- ```bit_vectors='packed'```: the bit vectors of the branches that may still be expanded are stored packed, with 1 bit per example, which avoids recomputing them at the cost of $n/8$ bytes per such branch, $n$ being the number of examples.
+
+```python
+alg = Branches(data, bit_vectors='packed')
+```
+
+### Monitoring memory
+
+Every ```print_iter``` iterations, ```solve``` prints the memory used by the process and the swap used by the system, for example ```Iteration 20000 | Memory: 0.40 GB | Swap used: 0.00 GB```. When the memory approaches the RAM of the machine, macOS starts compressing memory and swapping, which slows the search down considerably, while Linux usually kills the process. Swap used growing during a run is the sign that the search has started swapping. On macOS the memory reported is the physical footprint of the process (as in Activity Monitor), on Linux its resident set size.
+
 The tutorial notebook ```src/tutorial.ipynb``` contains more examples on how to use Branches, especially with its micro-optimisation techniques that allow for significant computational gains. Open it with:
 ```
 uv run jupyter lab src/tutorial.ipynb
@@ -113,7 +134,7 @@ cd src
 uv run python train.py --path ../data/preprocessed/monk1.txt --lambd 0.01 --encoding binary --path_tree ../trees/monk1-tree.svg
 ```
 
-The script prints a summary that includes the objective, accuracy, number of splits and depth of the retrieved solution, along with the number of iterations and the runtime of Branches to terminate. The script also saves an SVG file of the solution in ```trees/monk1-tree.svg``` . The arguments are documented in ```src/train.py```.
+The script prints a summary that includes the objective, accuracy, number of splits and depth of the retrieved solution, along with the number of iterations and the runtime of Branches to terminate. The script also saves an SVG file of the solution in ```trees/monk1-tree.svg``` . The arguments are documented in ```src/train.py```; for example, ```--bit_vectors packed``` selects the storage option of the bit vectors.
 
 ### Important note:
 
@@ -141,7 +162,115 @@ cd src
 uv run python experiments.py
 ```
 
-The results are summarised and saved in ```results/experiments.csv```, and the tree of each experiment is saved in ```trees/```; both overwrite the files included in the repository. The full run takes about an hour, since several experiments reach the time limit of 5 minutes. These experiments build very large search graphs and can use several gigabytes of memory.
+The results are summarised and saved in ```results/experiments.csv```, and the tree of each experiment is saved in ```trees/```; both overwrite the files included in the repository. The full run takes about an hour, since several experiments reach the time limit of 5 minutes. These experiments build very large search graphs and can use several gigabytes of memory. Add ```--bit_vectors packed``` to store packed bit vectors instead of recomputing them (see [Storage of bit vectors](#storage-of-bit-vectors)).
+
+## Memory efficiency
+
+Branches performs a Best-First Search: every explored branch is kept in memory until the search terminates, so on large datasets memory, rather than time, is often the limiting factor. This implementation reduces the memory used by each branch, and speeds up the search, with the techniques below. None of them changes the search: the explored branches, their values and the returned Decision Tree are the same as in the original implementation. The only exception is a tie-breaking rule: when two splits of a branch have exactly the same value, the attribute with the lowest index is now kept, so an equally good split can be recorded at such branches.
+
+- **Bit vectors are not stored.** A branch only needs the bit vector of its data when it is expanded, and this bit vector is the conjunction of the indicators of the branch's rules. By default it is recomputed at expansion from one precomputed indicator vector per (attribute, value); alternatively, ```bit_vectors='packed'``` stores it with 1 bit per example for the branches that may still be expanded (see [Storage of bit vectors](#storage-of-bit-vectors)).
+- **Complete branches are compacted.** Once a branch is complete, the search never selects nor expands it again: its queue and the children of its non-optimal attributes are released, and only the children of its optimal attribute are kept to retrieve the solution.
+- **Branch objects are lighter.** The branch classes use ```__slots__``` and store Python numbers rather than numpy scalars.
+- **No cyclic garbage collection during the search.** The search creates millions of objects but no reference cycles, so Python's cyclic garbage collector, which periodically traverses all the objects, is disabled during ```solve``` and restored afterwards.
+- **Remaining attributes are stored as bitmasks.** Instead of copying, at every split, the set of the attributes still available for further splits, each branch stores them as the bits of a single integer, shared by the children of a split.
+- **Children and queue entries are compact.** The children of a split are stored in a tuple indexed by the value of the splitting attribute, and the queue entries record the incomplete children as a bitmask instead of a dictionary.
+- **Class counts are compact.** The class counts of multiclass branches are tuples of integers rather than numpy arrays, and the proportion of examples of a branch is no longer stored.
+- **Branch identifiers are integers.** The identifier of a branch, used to share the branches reached through different paths, is the bitmask of its rules rather than a string built by sorting the rules: a child's identifier is its parent's with one more bit.
+- **Classes are counted with numpy.** The classes of the examples of a branch are counted with ```np.bincount``` rather than ```collections.Counter``` (except on very small branches, where ```Counter``` is faster).
+
+The table below reports the memory held by the search graph, measured with ```src/memory_profile.py```, and the runtime of the search (the fastest of two runs, with ```benchmarks/stepwise.py```), as the techniques are applied one after the other (Python 3.14, ```bit_vectors='none'```; 1 GB = 1024³ bytes throughout). Every column explores exactly the same search graph, with the same number of iterations.
+
+| Dataset (iterations) | Bit vectors not stored (memory) | Bit vectors not stored (runtime) | + Compaction (memory) | + Compaction (runtime) | + Lighter objects, no GC (memory) | + Lighter objects, no GC (runtime) | + Attribute bitmasks (memory) | + Attribute bitmasks (runtime) | + Compact children and queues (memory) | + Compact children and queues (runtime) | + Compact class counts (memory) | + Compact class counts (runtime) | + Integer identifiers (memory) | + Integer identifiers (runtime) | + Class counts with numpy (memory) | + Class counts with numpy (runtime) | Total (memory) | Total (runtime) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| careval (456,452, complete) | 8.11 GB | 52.0 s | 6.24 GB | 52.3 s | 5.72 GB | 30.6 s | 5.05 GB | 31.0 s | 3.78 GB | 29.8 s | 3.30 GB | 26.1 s | 3.07 GB | 20.0 s | 3.07 GB | 18.7 s | -62% | -64% |
+| nursery (166,044, complete) | 5.97 GB | 38.3 s | 4.86 GB | 38.5 s | 4.54 GB | 25.7 s | 3.70 GB | 25.7 s | 2.84 GB | 25.0 s | 2.54 GB | 22.2 s | 2.41 GB | 18.9 s | 2.41 GB | 12.9 s | -60% | -66% |
+| tictactoe (150,000) | 5.16 GB | 24.1 s | 4.38 GB | 22.8 s | 4.03 GB | 11.9 s | 2.98 GB | 11.7 s | 2.11 GB | 11.3 s | 2.00 GB | 11.1 s | 1.89 GB | 8.2 s | 1.89 GB | 8.2 s | -63% | -66% |
+| balance-f (676,149, complete) | 4.55 GB | 49.3 s | 2.93 GB | 50.2 s | 2.67 GB | 26.6 s | 2.45 GB | 26.6 s | 1.88 GB | 25.1 s | 1.64 GB | 22.4 s | 1.49 GB | 17.8 s | 1.49 GB | 17.3 s | -67% | -65% |
+| mushroom (15,000) | 7.19 GB | 26.7 s | 7.17 GB | 25.3 s | 7.00 GB | 17.3 s | 2.33 GB | 16.7 s | 1.73 GB | 16.4 s | 1.64 GB | 16.3 s | 1.64 GB | 17.1 s | 1.64 GB | 17.1 s | -77% | -36% |
+| krvskp (20,000) | 6.17 GB | 14.6 s | 6.09 GB | 14.7 s | 5.92 GB | 7.8 s | 2.12 GB | 7.3 s | 1.46 GB | 7.1 s | 1.39 GB | 7.0 s | 1.35 GB | 6.8 s | 1.35 GB | 6.8 s | -78% | -53% |
+| lymph (30,000) | 4.90 GB | 17.8 s | 4.82 GB | 16.6 s | 4.57 GB | 10.1 s | 2.47 GB | 9.8 s | 1.82 GB | 9.5 s | 1.59 GB | 7.8 s | 1.53 GB | 6.8 s | 1.53 GB | 5.5 s | -69% | -69% |
+
+The first column already improves on the original implementation, which stored a bit vector of $n$ bytes for every branch: not storing them reduces the memory of the search graph by 11% to 89% depending on the number of examples $n$, for instance from 8.52 GB to 0.93 GB on nursery-f and from 2.13 GB to 1.02 GB on careval-f.
+
+### Comparison with the original implementation
+
+The original and the current implementations were run on all the experiments of ```src/experiments.py``` (time limit of 5 minutes), each experiment in its own process, with a memory limit of 18 GB: like the time limit, the memory limit stops the search, and the best Decision Tree found so far is returned (Python 3.14, ```bit_vectors='none'```, on an Apple silicon Mac with 24 GB of RAM). The results are in ```results/memory_efficiency_comparison.csv```, and the comparison can be reproduced with ```benchmarks/compare_full.py``` (see ```benchmarks/README.md```).
+
+The first table below reports, for each experiment, the number of iterations, the runtime of the search and the peak memory of the process with both implementations; the second one reports the returned Decision Tree: its objective, its accuracy and its number of splits. A dagger (†) marks a run stopped by the memory limit: its iterations are those completed when it was stopped, its runtime is the time until it was stopped, and its Decision Tree is the best one found by then. In the second table, the objective of the current implementation is in bold where it is better than that of the original one.
+
+- **Validity.** The 23 experiments that terminate with both implementations return exactly the same solution (objective, accuracy, number of splits, leaves and depth), after the same number of iterations.
+- **Efficiency.** On these experiments, the current implementation is 1.5 to 4 times faster (2.6 times on average), and uses up to 16 times less memory (nursery-f).
+- **Experiments that the original implementation could not finish.** On the 9 other experiments, the original implementation reaches the memory limit within 14 to 96 seconds. The current implementation terminates on 5 of them (tictactoe, careval, nursery, mushroom and balance) and proves the optimality of its Decision Tree; on the 4 others, it also reaches the memory limit, but after 3 to 16 times more iterations. Its Decision Trees are at least as good as those of the original implementation, and better on tictactoe (0.8507 against 0.8325), balance (0.7692 against 0.7664) and lymph (0.8322 against 0.8286). On careval, nursery and mushroom, the original implementation had already found the optimal Decision Tree when it was stopped, but could not prove its optimality.
+
+| Dataset | Iterations (original) | Iterations (current) | Runtime (original) | Runtime (current) | Peak memory (original) | Peak memory (current) |
+|---|---|---|---|---|---|---|
+| monk1-o | 61 | 61 | 0.003 s | 0.002 s | 0.18 GB | 0.18 GB |
+| monk1 | 146 | 146 | 0.012 s | 0.006 s | 0.18 GB | 0.18 GB |
+| monk1-l | 117 | 117 | 0.006 s | 0.003 s | 0.18 GB | 0.18 GB |
+| monk1-f | 2,125 | 2,125 | 0.063 s | 0.034 s | 0.20 GB | 0.18 GB |
+| monk2-o | 1,198 | 1,198 | 0.021 s | 0.015 s | 0.18 GB | 0.18 GB |
+| monk2 | 60,611 | 60,611 | 4.4 s | 1.5 s | 1.11 GB | 0.51 GB |
+| monk2-f | 28,968 | 28,968 | 0.775 s | 0.362 s | 0.32 GB | 0.22 GB |
+| monk3-o | 157 | 157 | 0.006 s | 0.004 s | 0.18 GB | 0.18 GB |
+| monk3 | 14,807 | 14,807 | 1.1 s | 0.395 s | 0.47 GB | 0.29 GB |
+| monk3-f | 3,026 | 3,026 | 0.083 s | 0.045 s | 0.20 GB | 0.19 GB |
+| tictactoe-o | 3,339 | 3,339 | 0.153 s | 0.091 s | 0.22 GB | 0.18 GB |
+| tictactoe | 297,099 † | 812,608 | 53.3 s † | 46.3 s | 18.00 GB | 10.73 GB |
+| tictactoe-f | 74,627 | 74,627 | 6.9 s | 2.4 s | 2.48 GB | 0.72 GB |
+| careval-o | 579 | 579 | 0.021 s | 0.012 s | 0.18 GB | 0.18 GB |
+| careval | 439,199 † | 456,452 | 55.5 s † | 18.8 s | 18.00 GB | 3.64 GB |
+| careval-f | 108,640 | 108,640 | 8.1 s | 2.6 s | 2.44 GB | 0.58 GB |
+| nursery-o | 195 | 195 | 0.082 s | 0.021 s | 0.21 GB | 0.18 GB |
+| nursery | 46,599 † | 166,044 | 13.6 s † | 12.8 s | 18.02 GB | 2.97 GB |
+| nursery-f | 48,063 | 48,063 | 7.5 s | 2.1 s | 9.74 GB | 0.61 GB |
+| mushroom-o | 6 | 6 | 0.052 s | 0.013 s | 0.19 GB | 0.19 GB |
+| mushroom | 9,099 † | 36,823 | 18.1 s † | 45.3 s | 18.14 GB | 4.79 GB |
+| mushroom-f | 11,199 † | 178,299 † | 17.8 s † | 171.4 s † | 18.10 GB | 18.00 GB |
+| krvskp | 22,499 † | 245,599 † | 19.5 s † | 94.6 s † | 18.06 GB | 18.00 GB |
+| zoo-o | 1,456 | 1,456 | 0.160 s | 0.104 s | 0.22 GB | 0.19 GB |
+| zoo | 39,199 | 39,199 | 12.0 s | 3.6 s | 3.60 GB | 1.41 GB |
+| zoo-f | 4,659 | 4,659 | 0.605 s | 0.217 s | 0.37 GB | 0.25 GB |
+| lymph-o | 16,154 | 16,154 | 3.3 s | 1.7 s | 0.82 GB | 0.41 GB |
+| lymph | 99,499 † | 325,399 † | 66.1 s † | 67.2 s † | 18.02 GB | 18.00 GB |
+| lymph-f | 163,399 † | 526,699 † | 64.0 s † | 62.2 s † | 18.01 GB | 18.00 GB |
+| balance-o | 178 | 178 | 0.005 s | 0.003 s | 0.18 GB | 0.18 GB |
+| balance | 786,299 † | 1,993,643 | 96.1 s † | 75.2 s | 18.00 GB | 11.48 GB |
+| balance-f | 676,149 | 676,149 | 50.0 s | 17.3 s | 7.07 GB | 1.89 GB |
+
+| Dataset | Objective (original) | Objective (current) | Accuracy (original) | Accuracy (current) | Splits (original) | Splits (current) |
+|---|---|---|---|---|---|---|
+| monk1-o | 0.9000 | 0.9000 | 1.0000 | 1.0000 | 10 | 10 |
+| monk1 | 0.9400 | 0.9400 | 1.0000 | 1.0000 | 6 | 6 |
+| monk1-l | 0.9300 | 0.9300 | 1.0000 | 1.0000 | 7 | 7 |
+| monk1-f | 0.9830 | 0.9830 | 1.0000 | 1.0000 | 17 | 17 |
+| monk2-o | 0.9550 | 0.9550 | 1.0000 | 1.0000 | 45 | 45 |
+| monk2 | 0.9680 | 0.9680 | 1.0000 | 1.0000 | 32 | 32 |
+| monk2-f | 0.9330 | 0.9330 | 1.0000 | 1.0000 | 67 | 67 |
+| monk3-o | 0.9870 | 0.9870 | 1.0000 | 1.0000 | 13 | 13 |
+| monk3 | 0.9850 | 0.9850 | 1.0000 | 1.0000 | 15 | 15 |
+| monk3-f | 0.9830 | 0.9830 | 1.0000 | 1.0000 | 17 | 17 |
+| tictactoe-o | 0.7730 | 0.7730 | 0.8580 | 0.8580 | 17 | 17 |
+| tictactoe | 0.8325 † | **0.8507** | 0.9175 † | 0.9457 | 17 † | 19 |
+| tictactoe-f | 0.8507 | 0.8507 | 0.9457 | 0.9457 | 19 | 19 |
+| careval-o | 0.8125 | 0.8125 | 0.8825 | 0.8825 | 14 | 14 |
+| careval | 0.8527 † | 0.8527 | 0.9277 † | 0.9277 | 15 † | 15 |
+| careval-f | 0.7992 | 0.7992 | 0.8692 | 0.8692 | 14 | 14 |
+| nursery-o | 0.8221 | 0.8221 | 0.8921 | 0.8921 | 7 | 7 |
+| nursery | 0.8127 † | 0.8127 | 0.8727 † | 0.8727 | 6 † | 6 |
+| nursery-f | 0.7726 | 0.7726 | 0.8426 | 0.8426 | 7 | 7 |
+| mushroom-o | 0.9752 | 0.9752 | 0.9852 | 0.9852 | 1 | 1 |
+| mushroom | 0.9552 † | 0.9552 | 0.9852 † | 0.9852 | 3 † | 3 |
+| mushroom-f | 0.9452 † | 0.9452 † | 0.9852 † | 0.9852 † | 4 † | 4 † |
+| krvskp | 0.9009 † | 0.9009 † | 0.9409 † | 0.9409 † | 4 † | 4 † |
+| zoo-o | 0.9930 | 0.9930 | 1.0000 | 1.0000 | 7 | 7 |
+| zoo | 0.9920 | 0.9920 | 1.0000 | 1.0000 | 8 | 8 |
+| zoo-f | 0.9920 | 0.9920 | 1.0000 | 1.0000 | 8 | 8 |
+| lymph-o | 0.8527 | 0.8527 | 0.9527 | 0.9527 | 10 | 10 |
+| lymph | 0.8286 † | **0.8322** † | 0.8986 † | 0.9122 † | 7 † | 8 † |
+| lymph-f | 0.8154 † | 0.8154 † | 0.9054 † | 0.9054 † | 9 † | 9 † |
+| balance-o | 0.7132 | 0.7132 | 0.7632 | 0.7632 | 10 | 10 |
+| balance | 0.7664 † | **0.7692** | 0.8064 † | 0.8192 | 8 † | 10 |
+| balance-f | 0.6732 | 0.6732 | 0.7232 | 0.7232 | 10 | 10 |
 
 ## Empirical Evaluation
 

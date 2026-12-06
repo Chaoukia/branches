@@ -23,12 +23,13 @@ if __name__ == '__main__':
     argparser.add_argument('--max_depth', type=float, default=np.inf, help="Maximum depth constraint.")
     argparser.add_argument('--show_classes', type=str, default='True', help="Whether to show the classes when drawing the DT solution or not.")
     argparser.add_argument('--compact', type=str, default='True', help="Whether to collapse the DT solution or not.")
+    argparser.add_argument('--bit_vectors', type=str, default='none', help="How the bit vectors of the branches are stored, in {'none', 'packed'}: 'none' recomputes them when needed (least memory), 'packed' stores them with 1 bit per example.")
     argparser.add_argument('--path_tree', type=str, default="../trees/tree.svg", help="Path to the file where to save the DT solution.")
     
     args = argparser.parse_args()
 
     data = np.genfromtxt(args.path, delimiter=' ', dtype=int)
-    tree = summary(data, args.lambd, args.n, args.print_iter, args.time_limit, args.encoding, args.max_depth, str_to_bool(args.show_classes), str_to_bool(args.compact))
+    tree = summary(data, args.lambd, args.n, args.print_iter, args.time_limit, args.encoding, args.max_depth, str_to_bool(args.show_classes), str_to_bool(args.compact), args.bit_vectors)
     svgling.draw_tree(tree).saveas(args.path_tree, pretty=True)
     print('The tree has been saved in ' + args.path_tree)
     

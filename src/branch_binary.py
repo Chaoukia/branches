@@ -4,6 +4,8 @@ from collections import Counter
 from nltk import Tree
 from queue import Queue
 from time import time
+from bit_vectors import check_mode, pack, unpack, from_literals
+from attribute_masks import mask_of, clear_masks, attributes_of
 
 dict_branches = {}
 """
@@ -20,7 +22,12 @@ class BranchBinary:
     
     Class Attributes:
     -----------------------
+
+    __slots__ fixes the attributes of the branches: it saves memory, as the search creates millions of them.
     """
+    
+    __slots__ = ('id_branch', 'attributes', 'bit_vector', 'depth', 'attribute_opt', 'terminal', 'complete', 'value',
+                 'value_terminal', 'value_greedy', 'pred', 'n_samples', 'n_ones', 'children', 'queue')
     
     def __init__(self, id_branch, attributes, bit_vector, depth, max_depth):
         """
@@ -30,22 +37,23 @@ class BranchBinary:
 
         Attributes & Parameters
         -----------------------
-        id_branch        : String representing the branch.
-        attributes       : Set of the remaining attributes for potential splits.
-                                      - values : Number of categories of each attribute.
-        bit_vector       : 1D np.array, indicator vector of the data that the branch contains.
+        id_branch        : Int, unique representation of the branch: the bitmask of its literals (attribute, value),
+                           bit 2 * attribute + value. 0 for the root.
+        attributes       : Int, bitmask of the remaining attributes for potential splits (see module attribute_masks).
+                           Shared by the children of a split.
+        bit_vector       : bytes or None, the packed indicator vector of the data that the branch contains (see module bit_vectors).
+                           Only stored with the 'packed' option and for branches that may still be expanded, None otherwise.
         children         : Dict: - keys   : Splitting attribute.
-                                 - values : Dict: - keys   : Value of the splitting attribute.
-                                                  - values : The corresponding branch.
+                                 - values : Tuple (left child, right child), the children of values 0 and 1 (an empty
+                                            tuple if the split is degenerate).
         queue            : List in heap queue form. Its elements are tuples of the form (-value, value_complete, attribute, children):
                                 - value          : Float, sum of values of the children nodes.
                                                    The reason we store it negative in the tuple is because heapq in python is not a max heapq.
                                 - value_complete : Float, sum of the values of the complete children.
                                                    Initialised to 0, once a child is complete, it is popped from the children dictionary and its value is incremented to value_complete.
                                 - attribute      : Int, splitting attribute.
-                                - children       : Dictionary of the same form as the class attribute children. 
-                                                   The difference is that this one only keeps incomplete children (children for which search is still incomplete).
-                                                   As soon as a child is complete, it is popped out of the dictionary.
+                                - children       : Int, bitmask of the incomplete children (bit v for the child of value v): the children
+                                                   for which search is still incomplete. As soon as a child is complete, its bit is cleared.
         attribute_opt    : Int, the optimal attribute.
         terminal         : Boolean, whether the branch is terminal or not. A branch is terminal if the terminal action at the branch is optimal.
         complete         : Boolean, whether the search down the branch is complete or not. The search is complete if one of these is true:
@@ -54,7 +62,6 @@ class BranchBinary:
         value            : Float in [0, 1], upper bound on the optimal value of the branch.
         value_terminal   : Float in [0, 1], value of taking the terminal action at the branch.
         value_greedy     : Float in [0, 1], the best calculated value so far.
-        freq             : Float in [0, 1], the proportion of samples in the branch.
         pred             : Int, the predicted class.
         n_samples        : Int, the number of observed examples in the branch. None if the branch has not been visited yet.
         n_ones           : Int, the number of observed examples in the branch of class 1. None if the branch has not been visited yet.
@@ -76,7 +83,6 @@ class BranchBinary:
         self.value = None
         self.value_terminal = None
         self.value_greedy = None
-        self.freq = None
         self.pred = 0
         self.n_samples = None
         self.n_ones = 0
@@ -126,12 +132,11 @@ class BranchBinary:
             else:
                 self.pred, pred_n = 0, n_samples - n_ones
 
-            self.freq = n_samples/n_total
             value = pred_n/n_total
             self.value_terminal = value
             self.value_greedy = value
 
-            return
+            return n_samples/n_total
 
         n_samples = y.shape[0]
         self.n_samples = n_samples
@@ -140,10 +145,10 @@ class BranchBinary:
             self.value = 0
             self.value_terminal = 0
             self.value_greedy = 0
-            self.freq = 0
+            return 0
 
         else:
-            s = np.count_nonzero(y)
+            s = int(np.count_nonzero(y))    # Python ints rather than numpy scalars: lighter, and faster arithmetic.
             self.n_ones = s
             if s > n_samples/2:
                 self.pred, pred_n = 1, s
@@ -151,10 +156,10 @@ class BranchBinary:
             else:
                 self.pred, pred_n = 0, n_samples - s
 
-            self.freq = n_samples/n_total
             value = pred_n/n_total
             self.value_terminal = value
             self.value_greedy = value
+            return n_samples/n_total
 
     def evaluate(self, y, lambd, n_total, n_samples=None, n_ones=None):
         """
@@ -176,9 +181,9 @@ class BranchBinary:
 
         # Only evaluate the branch if it has not been evaluated before.
         if self.value is None:
-            self.evaluate_terminal(y, n_total, n_samples, n_ones)   # When the branch is explored for the first time, evaluate it.
+            freq = self.evaluate_terminal(y, n_total, n_samples, n_ones)   # When the branch is explored for the first time, evaluate it.
             if not self.terminal:   # If the branch can still be split because there are still available attributes.
-                value_split = -lambd + self.freq
+                value_split = -lambd + freq
                 self.set_value(max(value_split, self.value_terminal))
                 if self.value == self.value_terminal:
                     self.complete, self.terminal = True, True   # The terminal action has been proven to be the best at this branch.
@@ -186,7 +191,32 @@ class BranchBinary:
             else:    # If the branch can no longer be split because there are no more available attributes.
                 self.set_value(self.value_terminal)
             
-    def split_(self, data, lambd, attribute, n_total, max_depth):
+    def compact(self):
+        """
+        Description
+        -----------------------
+        Release the search structures of a complete branch. Once a branch is complete, the search never selects nor
+        expands it again, and only reads its value and statistics: its queue and the children of its non-optimal
+        attributes are no longer used. Only the children of the optimal attribute are kept, to retrieve the solution
+        (infer, predict and plot_tree), and none if the branch is terminal. The children themselves are not affected:
+        they remain in the memo, and in the children of their other parents.
+        
+        Parameters
+        -----------------------
+        
+        Returns
+        -----------------------
+        """
+        
+        if self.terminal or (self.attribute_opt is None):
+            self.children = {}
+            
+        else:
+            self.children = {self.attribute_opt: self.children[self.attribute_opt]}
+            
+        self.queue = []
+
+    def split_(self, data, lambd, attribute, n_total, max_depth, store, clear_masks):
         """
         Description
         -----------------------
@@ -204,32 +234,33 @@ class BranchBinary:
         -----------------------
         """
 
-        id_branch_left = str((attribute, 0))
-        id_branch_right = str((attribute, 1))
-        self.children[attribute] = {}
-        children_queue = {}      # The dictionary of incomplete children that we store in the queue.
+        id_branch_left = 1 << (2 * attribute)        # Ids: bit 2 * attribute + value for the literal (attribute, value).
+        id_branch_right = 1 << (2 * attribute + 1)
+        self.children[attribute] = ()   # Placeholder, replaced by the tuple (left child, right child) once both are built.
+        children_queue = 0       # Bitmask of the incomplete children (bit v for the child of value v), stored in the queue.
         X_branch, y_branch = data[:, attribute], data[:, -1]
 
         # Constructing the right child.
         bit_vector_right = (X_branch == 1)
-        n_samples_right = np.count_nonzero(bit_vector_right)
+        n_samples_right = int(np.count_nonzero(bit_vector_right))
         if (n_samples_right == self.n_samples) or (n_samples_right == 0):
             return
         
         y_branch_right = y_branch[bit_vector_right]    # Data corresponding to the current child node.
-        n_ones_right = np.count_nonzero(y_branch_right)
-        attributes_children = self.attributes.copy()
-        attributes_children.remove(attribute)
-        branch_right = BranchBinary(id_branch_right, attributes_children, bit_vector_right, self.depth + 1, max_depth)
+        n_ones_right = int(np.count_nonzero(y_branch_right))
+        attributes_children = self.attributes & clear_masks[attribute]
+        branch_right = BranchBinary(id_branch_right, attributes_children, None, self.depth + 1, max_depth)
         branch_right.evaluate(None, lambd, n_total, n_samples_right, n_ones_right)
+        if store and (not branch_right.complete):   # Complete branches are never expanded: their bit vector is never needed.
+            branch_right.bit_vector = pack(bit_vector_right)
 
         # Constructing the left child.
-        bit_vector_left = ~bit_vector_right
-        branch_left = BranchBinary(id_branch_left, attributes_children, bit_vector_left, self.depth + 1, max_depth)
+        branch_left = BranchBinary(id_branch_left, attributes_children, None, self.depth + 1, max_depth)
         branch_left.evaluate(None, lambd, n_total, self.n_samples - n_samples_right, self.n_ones - n_ones_right)
+        if store and (not branch_left.complete):
+            branch_left.bit_vector = pack(~bit_vector_right)
 
-        self.children[attribute][0] = branch_left
-        self.children[attribute][1] = branch_right
+        self.children[attribute] = (branch_left, branch_right)
 
         value_children_complete = 0
         key = None                    # The key, in children_queue, of the most promising branch to explore.
@@ -240,7 +271,7 @@ class BranchBinary:
             value_children_complete += branch_left.value
 
         else:
-            children_queue[0] = branch_left
+            children_queue |= 1
             key = 0
             value_greedy_min = branch_left.value_greedy
 
@@ -248,7 +279,7 @@ class BranchBinary:
             value_children_complete += branch_right.value
 
         else:
-            children_queue[1] = branch_right
+            children_queue |= 2
             if branch_right.value_greedy < value_greedy_min:
                 key = 1
 
@@ -259,7 +290,7 @@ class BranchBinary:
             self.attribute_opt = attribute
             self.value_greedy = value_children_greedy
 
-    def split(self, y, attribute, attribute_parent, parent, lambd, sorted_branch, n_total, max_depth):
+    def split(self, y, attribute, attribute_parent, parent, lambd, literals, n_total, max_depth, bit_vector, masks, store, clear_masks):
         """
         Description
         -----------------------
@@ -270,20 +301,26 @@ class BranchBinary:
         X_branch      : 1D np.array, attribute vector at the branch we want to split.
         y_branch      : 1D np.array, class vector at the branch we want to split.
         lambd         : Float in [0, 1], the complexity parameter.
-        sorted_branch : List of tuples (attribute, value) representing the branch. Sorted by the attribute.
+        literals      : List of tuples (attribute, value), the literals of the branch; the last one is the literal
+                        (attribute_parent, value) of the split of parent that produced the branch.
         attribute     : Int, the attribute to use for the split. Note that the attribute has to be among the keys of dictionary attributes_categories.
         n_total       : Int, the total number of samples in the training set.
+        max_depth     : Int, the maximum depth of the branches.
+        bit_vector    : 1D np.array of booleans, indicator vector of the data that the branch contains.
+        masks         : List such that masks[attribute][value] is the indicator vector of (data[:, attribute] == value).
+        store         : Boolean, whether to store the packed bit vectors of the new children that may be expanded later.
+        clear_masks   : List of Ints, mask & clear_masks[a] removes attribute a from bitmask mask (see module attribute_masks).
 
         Returns
         -----------------------
         """
 
-        attribute_category_left = str((attribute, 0))
-        sorted_branch_left = sorted(sorted_branch + [attribute_category_left])
-        id_branch_left = ''.join(sorted_branch_left)
-        id_branch_right = id_branch_left.replace(attribute_category_left, str((attribute, 1)))
-        self.children[attribute] = {}
-        children_queue = {}      # The dictionary of incomplete children that we store in the queue.
+        bit_left, bit_right = 1 << (2 * attribute), 1 << (2 * attribute + 1)   # Ids: bit 2 * attribute + value.
+        id_branch_left = self.id_branch | bit_left
+        id_branch_right = self.id_branch | bit_right
+        value_parent = literals[-1][1]    # Value of the branch for attribute_parent.
+        self.children[attribute] = ()   # Placeholder, replaced by the tuple (left child, right child) once both are built.
+        children_queue = 0       # Bitmask of the incomplete children (bit v for the child of value v), stored in the queue.
         
         try:
             branch_left = dict_branches[id_branch_left]
@@ -294,10 +331,11 @@ class BranchBinary:
                 branch_right = dict_branches[id_branch_right]
 
             except KeyError:
-                bit_vector_left = branch_left.bit_vector
-                bit_vector_right = np.logical_and(self.bit_vector, ~bit_vector_left)
-                branch_right = BranchBinary(id_branch_right, branch_left.attributes, bit_vector_right, self.depth + 1, max_depth)
+                bit_vector_right = np.logical_and(bit_vector, masks[attribute][1])   # Equals the branch AND NOT its left child.
+                branch_right = BranchBinary(id_branch_right, branch_left.attributes, None, self.depth + 1, max_depth)
                 branch_right.evaluate(None, lambd, n_total, self.n_samples - branch_left.n_samples, self.n_ones - branch_left.n_ones)
+                if store and (not branch_right.complete):   # Complete branches are never expanded: their bit vector is never needed.
+                    branch_right.bit_vector = pack(bit_vector_right)
 
         except KeyError:
             try:
@@ -308,23 +346,23 @@ class BranchBinary:
             except KeyError:
                 # Calculating the bit vector of the right child.
                 try:
-                    bit_vector_right = np.logical_and(self.bit_vector, parent.children[attribute][1].bit_vector)
+                    parent.children[attribute][1]
 
-                except KeyError: # If the parent has no child with respect to attribute, then this attribute should not be considered further.
+                except (KeyError, IndexError): # If the parent has no child with respect to attribute, then this attribute should not be considered further.
                     return
+
+                bit_vector_right = np.logical_and(bit_vector, masks[attribute][1])   # Equals the branch AND the parent's right child w.r.t. attribute.
                     
-                n_samples_right = np.count_nonzero(bit_vector_right)
+                n_samples_right = int(np.count_nonzero(bit_vector_right))
                 if (n_samples_right == self.n_samples) or (n_samples_right == 0):
                     return
 
-                attributes_children = self.attributes.copy()
-                attributes_children.remove(attribute)
-                branch_right = BranchBinary(id_branch_right, attributes_children, bit_vector_right, self.depth + 1, max_depth)
+                attributes_children = self.attributes & clear_masks[attribute]
+                branch_right = BranchBinary(id_branch_right, attributes_children, None, self.depth + 1, max_depth)
                 
-                sorted_branch_sibling = sorted_branch[:-1] + [str((attribute_parent, 1 - int(sorted_branch[-1][-2])))]  # Sorted branch list of the sibling of the branch being split.
-                sorted_branch_sibling_left = sorted(sorted_branch_sibling + [attribute_category_left])
-                id_branch_sibling_left = ''.join(sorted_branch_sibling_left)  # Id of the left child of the sibling when splitting with respect to attribute.
-                id_branch_sibling_right = id_branch_sibling_left.replace(attribute_category_left, str((attribute, 1)))  # Id of the right child.
+                id_branch_sibling = self.id_branch ^ (3 << (2 * attribute_parent))   # Id of the sibling of the branch being split (value 1 - value_parent).
+                id_branch_sibling_left = id_branch_sibling | bit_left     # Id of the left child of the sibling when splitting with respect to attribute.
+                id_branch_sibling_right = id_branch_sibling | bit_right   # Id of the right child.
                 try:
                     branch_sibling_right = dict_branches[id_branch_sibling_right]
                     n_ones_right = parent.children[attribute][1].n_ones - branch_sibling_right.n_ones
@@ -332,19 +370,22 @@ class BranchBinary:
                 except KeyError:
                     try:
                         branch_sibling_left = dict_branches[id_branch_sibling_left]
-                        n_ones_right = parent.children[attribute][1].n_ones - parent.children[attribute_parent][1 - int(sorted_branch[-1][-2])].n_ones + branch_sibling_left.n_ones
+                        n_ones_right = parent.children[attribute][1].n_ones - parent.children[attribute_parent][1 - value_parent].n_ones + branch_sibling_left.n_ones
 
                     except KeyError:
-                        n_ones_right = np.count_nonzero(y[bit_vector_right])
+                        n_ones_right = int(np.count_nonzero(y[bit_vector_right]))
 
                 branch_right.evaluate(None, lambd, n_total, n_samples_right, n_ones_right)
+                if store and (not branch_right.complete):
+                    branch_right.bit_vector = pack(bit_vector_right)
 
-            bit_vector_left = np.logical_and(self.bit_vector, parent.children[attribute][0].bit_vector)
-            branch_left = BranchBinary(id_branch_left, branch_right.attributes, bit_vector_left, self.depth + 1, max_depth)
+            parent.children[attribute][0]   # Kept from the original implementation, which looks this child up here.
+            branch_left = BranchBinary(id_branch_left, branch_right.attributes, None, self.depth + 1, max_depth)
             branch_left.evaluate(None, lambd, n_total, self.n_samples - branch_right.n_samples, self.n_ones - branch_right.n_ones)
+            if store and (not branch_left.complete):   # Equals the branch AND the parent's left child w.r.t. attribute.
+                branch_left.bit_vector = pack(np.logical_and(bit_vector, masks[attribute][0]))
 
-        self.children[attribute][0] = branch_left
-        self.children[attribute][1] = branch_right
+        self.children[attribute] = (branch_left, branch_right)
 
         value_children_complete = 0
         key = None                    # The key, in children_queue, of the most promising branch to explore.
@@ -355,7 +396,7 @@ class BranchBinary:
             value_children_complete += branch_left.value
 
         else:
-            children_queue[0] = branch_left
+            children_queue |= 1
             key = 0
             value_greedy_min = branch_left.value_greedy
 
@@ -363,7 +404,7 @@ class BranchBinary:
             value_children_complete += branch_right.value
 
         else:
-            children_queue[1] = branch_right
+            children_queue |= 2
             if branch_right.value_greedy < value_greedy_min:
                 key = 1
 
@@ -385,7 +426,7 @@ class LatticeBinary:
     -----------------------    
     """
     
-    def __init__(self, attributes, n_total, max_depth):
+    def __init__(self, attributes, n_total, max_depth, data, bit_vectors='none'):
         """
         Description
         -----------------------
@@ -393,13 +434,28 @@ class LatticeBinary:
 
         Attributes & Parameters
         -----------------------
-        attributes : Set of the attributes indices.
-        n_total    : Int, the total number of data examples.
+        attributes  : Set of the attributes indices.
+        n_total     : Int, the total number of data examples.
+        max_depth   : Int, the maximum depth of the branches.
+        data        : 2D np.array, data matrix, the last column is the class vector.
+        bit_vectors : String in {'none', 'packed'}, how the bit vectors of the branches are stored (see module bit_vectors).
+        masks       : List such that masks[attribute][value] is the indicator vector of (data[:, attribute] == value).
+                      As in the splits, the left value 0 is the complement of the right value 1.
         """
         
         self.n_total = n_total
         self.max_depth = max_depth
-        self.root = BranchBinary('', attributes, np.full(n_total, True), 0, max_depth)
+        check_mode(bit_vectors)
+        self.bit_vectors = bit_vectors
+        self.masks = []
+        for attribute in range(data.shape[1] - 1):
+            mask_right = (data[:, attribute] == 1)
+            self.masks.append((~mask_right, mask_right))
+
+        self.n_attributes = data.shape[1] - 1
+        self.clear_masks = clear_masks(self.n_attributes)   # Bitmasks of the remaining attributes (see module attribute_masks).
+        self.literal_of_bit = [(attribute, value) for attribute in range(self.n_attributes) for value in (0, 1)]   # Ids: bit 2 * attribute + value.
+        self.root = BranchBinary(0, mask_of(attributes), None, 0, max_depth)
         self.dict_branches = dict_branches
 
     def initialise(self, data, lambd):
@@ -413,8 +469,8 @@ class LatticeBinary:
         """
         
         self.root.evaluate(data[:, -1], lambd, self.n_total)
-        for attribute in self.root.attributes:
-            self.root.split_(data, lambd, attribute, self.n_total, self.max_depth)
+        for attribute in attributes_of(self.root.attributes, self.n_attributes):
+            self.root.split_(data, lambd, attribute, self.n_total, self.max_depth, self.bit_vectors == 'packed', self.clear_masks)
 
         if self.root.queue:
             value_max = -self.root.queue[0][0] - lambd
@@ -429,6 +485,9 @@ class LatticeBinary:
         else:
             self.root.complete, self.root.terminal = True, True
             self.root.set_value(self.root.value_terminal)
+
+        if self.root.complete:
+            self.root.compact()
         
     def select(self):
         """
@@ -442,21 +501,21 @@ class LatticeBinary:
         Returns
         -----------------------
         branch        : Branch, the selected branch.
-        sorted_branch : List of tuples (attribute, value) representing the branch. Sorted by the attribute.
         path          : List of the branches on the selection path.
+        literals      : List of tuples (attribute, value), the literals of the branch in the order of the selection path.
         """
         
         branch = self.root
-        sorted_branch, path = [], [branch]
+        path, literals = [branch], []
         while (branch.children) and (not branch.complete):
-            attribute, children, key = branch.queue[0][2], branch.queue[0][3], branch.queue[0][4]
-            branch = children[key]
-            sorted_branch.append(str((attribute, key)))
+            attribute, key = branch.queue[0][2], branch.queue[0][4]
+            branch = branch.children[attribute][key]
+            literals.append((attribute, key))
             path.append(branch)
             
-        return branch, sorted_branch, path
+        return branch, path, literals
 
-    def expand(self, branch, parent, data, lambd, sorted_branch):
+    def expand(self, branch, parent, data, lambd, literals):
         """
         Description
         -----------------------
@@ -467,7 +526,7 @@ class LatticeBinary:
         branch        : Branch, the branch to expand.
         data          : 2D np.array, data matrix, the last column is the class vector.
         lambd         : Float in [0, 1], the complexity parameter.
-        sorted_branch : List of tuples (attribute, value) representing the branch. Sorted by the attribute.
+        literals      : List of tuples (attribute, value), the literals of the branch.
         
         Returns
         -----------------------
@@ -476,10 +535,18 @@ class LatticeBinary:
         if branch.children:
             raise ValueError('The branch has already been expanded.')
             
+        if branch.bit_vector is not None:
+            bit_vector = unpack(branch.bit_vector, self.n_total)
+            branch.bit_vector = None    # The bit vector of a branch is no longer needed once it is expanded.
+
+        else:
+            bit_vector = from_literals(literals, self.masks, self.n_total)
+
+        store = (self.bit_vectors == 'packed')
         y = data[:, -1]
         attribute_parent = parent.queue[0][2]
-        for attribute in branch.attributes:
-            branch.split(y, attribute, attribute_parent, parent, lambd, sorted_branch, self.n_total, self.max_depth)
+        for attribute in attributes_of(branch.attributes, self.n_attributes):
+            branch.split(y, attribute, attribute_parent, parent, lambd, literals, self.n_total, self.max_depth, bit_vector, self.masks, store, self.clear_masks)
 
         if branch.queue:
             value_max = -branch.queue[0][0] - lambd
@@ -494,6 +561,9 @@ class LatticeBinary:
         else:
             branch.complete, branch.terminal = True, True
             branch.set_value(branch.value_terminal)
+
+        if branch.complete:
+            branch.compact()
                         
     def update_parent(self, branch_parent, lambd):
         """
@@ -529,20 +599,24 @@ class LatticeBinary:
             value = value_complete
             value_greedy = value_complete
             value_greedy_min = np.inf
-            categories_to_discard = set()
-            for category, branch_child in children.items():
+            children_attribute = branch_parent.children[attribute]
+            categories_to_discard = 0
+            for category in (0, 1):
+                if not (children >> category) & 1:   # Bitmask of the incomplete children.
+                    continue
+
+                branch_child = children_attribute[category]
                 value += branch_child.value
                 value_greedy += branch_child.value_greedy
                 if branch_child.complete:
-                    categories_to_discard.add(category)
+                    categories_to_discard |= 1 << category
                     value_complete += branch_child.value
                     
                 elif branch_child.value_greedy < value_greedy_min:
                     value_greedy_min = branch_child.value_greedy
                     key = category
 
-            for category in categories_to_discard:
-                children.pop(category)
+            children &= ~categories_to_discard
     
             value_greedy = -lambd + value_greedy
             if value_greedy > branch_parent.value_greedy:
@@ -589,6 +663,9 @@ class LatticeBinary:
         while index_parent >= -length:
             branch_parent = path[index_parent]
             self.update_parent(branch_parent, lambd)
+            if branch_parent.complete:
+                branch_parent.compact()
+
             index_parent -= 1
             
     def infer(self):
@@ -618,7 +695,7 @@ class LatticeBinary:
             else:
                 splits += 1
                 children_opt = branch.children[branch.attribute_opt]
-                for child in children_opt.values():
+                for child in children_opt:
                     queue.put(child)
                     
         return branches, splits
