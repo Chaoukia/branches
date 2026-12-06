@@ -214,7 +214,10 @@ def account(dict_branches, n_total=None, lattice=None):
             v = getattr(branch, key, None)
             if isinstance(v, (float, np.generic)) or (isinstance(v, int) and not isinstance(v, bool) and abs(v) > 256):
                 comp['scalars'] += sizeof(v, seen)   # Small ints are interned by CPython: free.
-        comp['n_classes'] += sizeof(getattr(branch, 'n_classes', None), seen)
+        n_classes = getattr(branch, 'n_classes', None)
+        comp['n_classes'] += sizeof(n_classes, seen)
+        if isinstance(n_classes, tuple):   # Ints above 256 are separate objects (smaller ones are shared by CPython).
+            comp['n_classes'] += sum(sizeof(c, seen) for c in n_classes if c > 256)
 
         if branch.children:
             st = 'expanded'

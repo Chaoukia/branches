@@ -1,6 +1,37 @@
 import numpy as np
 import heapq
 from collections import Counter
+from functools import lru_cache
+from operator import add, sub
+
+
+@lru_cache(maxsize=None)
+def zeros(K):
+    """The class counts of an empty branch, shared: (0, ..., 0) of length K."""
+    return (0,) * K
+
+
+def counts_of(count, K):
+    """
+    Description
+    -----------------------
+    Class counts as a tuple of ints.
+
+    Parameters
+    -----------------------
+    count : Iterable of tuples (class, number of examples), as returned by Counter.most_common.
+    K     : Int, the number of classes.
+
+    Returns
+    -----------------------
+    Tuple of Ints of length K, the kth entry is the number of examples of class k.
+    """
+
+    counts = [0] * K
+    for k, n in count:
+        counts[k] = n
+
+    return tuple(counts)
 from nltk import Tree
 from queue import Queue
 from time import time
@@ -27,7 +58,7 @@ class BranchMulti:
     """
     
     __slots__ = ('id_branch', 'attributes', 'bit_vector', 'depth', 'attribute_opt', 'terminal', 'complete', 'value',
-                 'value_terminal', 'value_greedy', 'freq', 'pred', 'n_samples', 'n_classes', 'children', 'queue')
+                 'value_terminal', 'value_greedy', 'pred', 'n_samples', 'n_classes', 'children', 'queue')
     
     def __init__(self, id_branch, attributes, bit_vector, K, depth, max_depth):
         """
@@ -61,7 +92,6 @@ class BranchMulti:
         value            : Float in [0, 1], upper bound on the optimal value of the branch.
         value_terminal   : Float in [0, 1], value of taking the terminal action at the branch.
         value_greedy     : Float in [0, 1], the best calculated value so far.
-        freq             : Float in [0, 1], the proportion of samples in the branch.
         pred             : Int, the predicted class.
         n_samples        : Int, the number of observed examples in the branch. None if the branch has not been visited yet.
         """
@@ -82,10 +112,9 @@ class BranchMulti:
         self.value = None
         self.value_terminal = None
         self.value_greedy = None
-        self.freq = None
         self.pred = 0
         self.n_samples = None
-        self.n_classes = np.zeros(K)
+        self.n_classes = zeros(K)
         self.children = {}
         self.queue = []
         dict_branches[self.id_branch] = self    # Add the branch to the memo.
@@ -117,7 +146,7 @@ class BranchMulti:
         y         : 1D np.array, predictor column at the branch.
         n_total   : Int, the total number of samples in the training set.
         n_samples : Int, the number of observed examples in the branch. None if the branch has not been visited yet.
-        n_classes : 1D np.array of shape (K,), the kth entry of the array stores the number of examples of class k.
+        n_classes : Tuple of Ints of length K, the kth entry is the number of examples of class k.
 
         Returns
         -----------------------
@@ -126,15 +155,14 @@ class BranchMulti:
         if n_samples is not None:
             self.n_samples = n_samples
             self.n_classes = n_classes
-            pred = np.argmax(n_classes)
-            pred_n = float(n_classes[pred])   # Python numbers rather than numpy scalars: lighter, and faster arithmetic.
-            self.pred = int(pred)
-            self.freq = n_samples/n_total
+            pred = max(range(len(n_classes)), key=n_classes.__getitem__)   # The first class with the most examples, as np.argmax.
+            pred_n = n_classes[pred]
+            self.pred = pred
             value = pred_n/n_total
             self.value_terminal = value
             self.value_greedy = value
 
-            return
+            return n_samples/n_total
 
         n_samples = y.shape[0]
         self.n_samples = n_samples
@@ -143,19 +171,18 @@ class BranchMulti:
             self.value = 0
             self.value_terminal = 0
             self.value_greedy = 0
-            self.freq = 0
+            return 0
 
         else:
             count = Counter(y).most_common()
             pred, pred_n = count[0]
             self.pred = int(pred)
-            for tup in count:
-                self.n_classes[tup[0]] = tup[1]
+            self.n_classes = counts_of(count, len(self.n_classes))
 
-            self.freq = n_samples/n_total
             value = pred_n/n_total
             self.value_terminal = value
             self.value_greedy = value
+            return n_samples/n_total
             
     def evaluate(self, y, lambd, n_total, n_samples=None, n_classes=None):
         """
@@ -169,7 +196,7 @@ class BranchMulti:
         lambd     : Float in [0, 1], the complexity parameter.
         n_total   : Int, the total number of samples in the training set.
         n_samples : Int, the number of observed examples in the branch. None if the branch has not been visited yet.
-        n_classes : 1D np.array of shape (K,), the kth entry of the array stores the number of examples of class k.
+        n_classes : Tuple of Ints of length K, the kth entry is the number of examples of class k.
 
         Returns
         -----------------------
@@ -177,9 +204,9 @@ class BranchMulti:
         
         # Only evaluate the branch if it has not been evaluated before.
         if self.value is None:
-            self.evaluate_terminal(y, n_total, n_samples, n_classes)   # When the branch is explored for the first time, evaluate it.
+            freq = self.evaluate_terminal(y, n_total, n_samples, n_classes)   # When the branch is explored for the first time, evaluate it.
             if not self.terminal:   # If the branch can still be split because there are still available attributes.
-                value_split = -lambd + self.freq
+                value_split = -lambd + freq
                 self.set_value(max(value_split, self.value_terminal))
                 if self.value == self.value_terminal:
                     self.complete, self.terminal = True, True   # The terminal action has been proven to be the best at this branch.
@@ -243,10 +270,7 @@ class BranchMulti:
             return
         
         y_branch_right = y_branch[bit_vector_right]    # Data corresponding to the current child node.
-        count = Counter(y_branch_right).most_common()
-        n_classes_right = np.zeros(K)
-        for tup in count:
-            n_classes_right[tup[0]] = tup[1]
+        n_classes_right = counts_of(Counter(y_branch_right).most_common(), K)
             
         attributes_children = self.attributes & clear_masks[attribute]
         branch_right = BranchMulti(id_branch_right, attributes_children, None, K, self.depth + 1, max_depth)
@@ -256,7 +280,7 @@ class BranchMulti:
 
         # Constructing the left child.
         branch_left = BranchMulti(id_branch_left, attributes_children, None, K, self.depth + 1, max_depth)
-        branch_left.evaluate(None, lambd, n_total, self.n_samples - n_samples_right, self.n_classes - n_classes_right)
+        branch_left.evaluate(None, lambd, n_total, self.n_samples - n_samples_right, tuple(map(sub, self.n_classes, n_classes_right)))
         if store and (not branch_left.complete):
             branch_left.bit_vector = pack(~bit_vector_right)
 
@@ -332,7 +356,7 @@ class BranchMulti:
             except KeyError:
                 bit_vector_right = np.logical_and(bit_vector, masks[attribute][1])   # Equals the branch AND NOT its left child.
                 branch_right = BranchMulti(id_branch_right, branch_left.attributes, None, K, self.depth + 1, max_depth)
-                branch_right.evaluate(None, lambd, n_total, self.n_samples - branch_left.n_samples, self.n_classes - branch_left.n_classes)
+                branch_right.evaluate(None, lambd, n_total, self.n_samples - branch_left.n_samples, tuple(map(sub, self.n_classes, branch_left.n_classes)))
                 if store and (not branch_right.complete):   # Complete branches are never expanded: their bit vector is never needed.
                     branch_right.bit_vector = pack(bit_vector_right)
 
@@ -365,18 +389,15 @@ class BranchMulti:
                 id_branch_sibling_right = id_branch_sibling_left.replace(attribute_category_left, str((attribute, 1)))  # Id of the right child.
                 try:
                     branch_sibling_right = dict_branches[id_branch_sibling_right]
-                    n_classes_right = parent.children[attribute][1].n_classes - branch_sibling_right.n_classes
+                    n_classes_right = tuple(map(sub, parent.children[attribute][1].n_classes, branch_sibling_right.n_classes))
 
                 except KeyError:
                     try:
                         branch_sibling_left = dict_branches[id_branch_sibling_left]
-                        n_classes_right = parent.children[attribute][1].n_classes - parent.children[attribute_parent][1 - int(sorted_branch[-1][-2])].n_classes + branch_sibling_left.n_classes
+                        n_classes_right = tuple(map(add, map(sub, parent.children[attribute][1].n_classes, parent.children[attribute_parent][1 - int(sorted_branch[-1][-2])].n_classes), branch_sibling_left.n_classes))
 
                     except KeyError:
-                        count = Counter(y[bit_vector_right]).most_common()
-                        n_classes_right = np.zeros(K)
-                        for tup in count:
-                            n_classes_right[tup[0]] = tup[1]
+                        n_classes_right = counts_of(Counter(y[bit_vector_right]).most_common(), K)
 
                 branch_right.evaluate(None, lambd, n_total, n_samples_right, n_classes_right)
                 if store and (not branch_right.complete):
@@ -384,7 +405,7 @@ class BranchMulti:
 
             parent.children[attribute][0]   # Kept from the original implementation, which looks this child up here.
             branch_left = BranchMulti(id_branch_left, branch_right.attributes, None, K, self.depth + 1, max_depth)
-            branch_left.evaluate(None, lambd, n_total, self.n_samples - branch_right.n_samples, self.n_classes - branch_right.n_classes)
+            branch_left.evaluate(None, lambd, n_total, self.n_samples - branch_right.n_samples, tuple(map(sub, self.n_classes, branch_right.n_classes)))
             if store and (not branch_left.complete):   # Equals the branch AND the parent's left child w.r.t. attribute.
                 branch_left.bit_vector = pack(np.logical_and(bit_vector, masks[attribute][0]))
 

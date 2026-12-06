@@ -28,7 +28,7 @@ class Branch:
     """
     
     __slots__ = ('id_branch', 'attributes', 'bit_vector', 'depth', 'children', 'queue', 'attribute_opt', 'terminal',
-                 'complete', 'value', 'value_terminal', 'value_greedy', 'freq', 'pred')
+                 'complete', 'value', 'value_terminal', 'value_greedy', 'pred')
     
     def __init__(self, id_branch, attributes, bit_vector, depth, max_depth):
         """
@@ -62,7 +62,6 @@ class Branch:
         value                 : Float in [0, 1], upper bound on the optimal value of the branch.
         value_terminal        : Float in [0, 1], value of taking the terminal action at the branch.
         value_greedy          : Float in [0, 1], the best calculated value so far.
-        freq                  : Float in [0, 1], the proportion of samples in the branch.
         pred                  : Int, the predicted class.
         """
         
@@ -82,7 +81,7 @@ class Branch:
             self.complete = True
         
         self.value, self.value_terminal, self.value_greedy = None, None, None
-        self.freq, self.pred = None, 0
+        self.pred = 0
         dict_branches[self.id_branch] = self    # Add the branch to the memo.
         
     def set_value(self, value):
@@ -133,22 +132,6 @@ class Branch:
         
         self.value_greedy = value_greedy
         
-    def set_freq(self, freq):
-        """
-        Description
-        -----------------------
-        Set the freq attribute.
-        
-        Parameters
-        -----------------------
-        freq : Float in [0, 1], the proportion of samples in the branch.
-        
-        Returns
-        -----------------------
-        """
-        
-        self.freq = freq
-        
     def set_pred(self, pred):
         """
         Description
@@ -178,19 +161,21 @@ class Branch:
         
         Returns
         -----------------------
+        Float in [0, 1], the proportion of samples in the branch (not stored: it is only needed by evaluate).
         """
         
         n_samples = y.shape[0]
         if n_samples == 0:
             self.complete = True     # If there are no samples in the branch, cut it.
-            self.value, self.value_terminal, self.value_greedy, self.freq = 0, 0, 0, 0
+            self.value, self.value_terminal, self.value_greedy = 0, 0, 0
+            return 0
             
         else:
             pred, pred_n = Counter(y).most_common(1)[0]   # pred_n is the number of correctly classified samples.
             self.pred = int(pred)    # A Python int rather than a numpy scalar (lighter, and small ints are shared).
-            self.set_freq(n_samples/n_total)
             self.set_value_terminal(pred_n/n_total)
             self.set_value_greedy(self.value_terminal)
+            return n_samples/n_total
     
     def evaluate(self, y, lambd, n_total):
         """
@@ -210,9 +195,9 @@ class Branch:
         
         # Only evaluate the branch if it has not been evaluated before.
         if self.value is None:
-            self.evaluate_terminal(y, n_total)   # When the branch is explored for the first time, evaluate it.
+            freq = self.evaluate_terminal(y, n_total)   # When the branch is explored for the first time, evaluate it.
             if not self.terminal:   # If the branch can still be split because there are still available attributes or if the branch's depth is smaller than max_depth.
-                value_split = -lambd + self.freq
+                value_split = -lambd + freq
                 self.set_value(max(value_split, self.value_terminal))
                 if self.value == self.value_terminal:
                     self.complete, self.terminal = True, True   # The terminal action has been proven to be the best at this branch.

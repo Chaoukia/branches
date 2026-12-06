@@ -27,7 +27,7 @@ class BranchBinary:
     """
     
     __slots__ = ('id_branch', 'attributes', 'bit_vector', 'depth', 'attribute_opt', 'terminal', 'complete', 'value',
-                 'value_terminal', 'value_greedy', 'freq', 'pred', 'n_samples', 'n_ones', 'children', 'queue')
+                 'value_terminal', 'value_greedy', 'pred', 'n_samples', 'n_ones', 'children', 'queue')
     
     def __init__(self, id_branch, attributes, bit_vector, depth, max_depth):
         """
@@ -61,7 +61,6 @@ class BranchBinary:
         value            : Float in [0, 1], upper bound on the optimal value of the branch.
         value_terminal   : Float in [0, 1], value of taking the terminal action at the branch.
         value_greedy     : Float in [0, 1], the best calculated value so far.
-        freq             : Float in [0, 1], the proportion of samples in the branch.
         pred             : Int, the predicted class.
         n_samples        : Int, the number of observed examples in the branch. None if the branch has not been visited yet.
         n_ones           : Int, the number of observed examples in the branch of class 1. None if the branch has not been visited yet.
@@ -83,7 +82,6 @@ class BranchBinary:
         self.value = None
         self.value_terminal = None
         self.value_greedy = None
-        self.freq = None
         self.pred = 0
         self.n_samples = None
         self.n_ones = 0
@@ -133,12 +131,11 @@ class BranchBinary:
             else:
                 self.pred, pred_n = 0, n_samples - n_ones
 
-            self.freq = n_samples/n_total
             value = pred_n/n_total
             self.value_terminal = value
             self.value_greedy = value
 
-            return
+            return n_samples/n_total
 
         n_samples = y.shape[0]
         self.n_samples = n_samples
@@ -147,7 +144,7 @@ class BranchBinary:
             self.value = 0
             self.value_terminal = 0
             self.value_greedy = 0
-            self.freq = 0
+            return 0
 
         else:
             s = int(np.count_nonzero(y))    # Python ints rather than numpy scalars: lighter, and faster arithmetic.
@@ -158,10 +155,10 @@ class BranchBinary:
             else:
                 self.pred, pred_n = 0, n_samples - s
 
-            self.freq = n_samples/n_total
             value = pred_n/n_total
             self.value_terminal = value
             self.value_greedy = value
+            return n_samples/n_total
 
     def evaluate(self, y, lambd, n_total, n_samples=None, n_ones=None):
         """
@@ -183,9 +180,9 @@ class BranchBinary:
 
         # Only evaluate the branch if it has not been evaluated before.
         if self.value is None:
-            self.evaluate_terminal(y, n_total, n_samples, n_ones)   # When the branch is explored for the first time, evaluate it.
+            freq = self.evaluate_terminal(y, n_total, n_samples, n_ones)   # When the branch is explored for the first time, evaluate it.
             if not self.terminal:   # If the branch can still be split because there are still available attributes.
-                value_split = -lambd + self.freq
+                value_split = -lambd + freq
                 self.set_value(max(value_split, self.value_terminal))
                 if self.value == self.value_terminal:
                     self.complete, self.terminal = True, True   # The terminal action has been proven to be the best at this branch.
