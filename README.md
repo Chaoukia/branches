@@ -196,7 +196,7 @@ The first column already improves on the original implementation, which stored a
 
 The original and the current implementations were run on all the experiments of ```src/experiments.py``` (time limit of 5 minutes), each experiment in its own process, with a memory limit of 18 GB: like the time limit, the memory limit stops the search, and the best Decision Tree found so far is returned (Python 3.14, ```bit_vectors='none'```, on an Apple silicon Mac with 24 GB of RAM). The results are in ```results/memory_efficiency_comparison.csv```, and the comparison can be reproduced with ```benchmarks/compare_full.py``` (see ```benchmarks/README.md```).
 
-The first table below reports, for each experiment, the number of iterations, the runtime of the search and the peak memory of the process with both implementations; the second one reports the returned Decision Tree: its objective, its accuracy and its number of splits. A dagger (†) marks a run stopped by the memory limit: its iterations are those completed when it was stopped, its runtime is the time until it was stopped, and its Decision Tree is the best one found by then.
+The first table below reports, for each experiment, the number of iterations, the runtime of the search and the peak memory of the process with both implementations; the second one reports the returned Decision Tree: its objective, its accuracy and its number of splits. A dagger (†) marks a run stopped by the memory limit: its iterations are those completed when it was stopped, its runtime is the time until it was stopped, and its Decision Tree is the best one found by then. In the second table, the objective of the current implementation is in bold where it is better than that of the original one.
 
 - **Validity.** The 23 experiments that terminate with both implementations return exactly the same solution (objective, accuracy, number of splits, leaves and depth), after the same number of iterations.
 - **Efficiency.** On these experiments, the current implementation is 1.5 to 4 times faster (2.6 times on average), and uses up to 16 times less memory (nursery-f).
@@ -250,7 +250,7 @@ The first table below reports, for each experiment, the number of iterations, th
 | monk3 | 0.9850 | 0.9850 | 1.0000 | 1.0000 | 15 | 15 |
 | monk3-f | 0.9830 | 0.9830 | 1.0000 | 1.0000 | 17 | 17 |
 | tictactoe-o | 0.7730 | 0.7730 | 0.8580 | 0.8580 | 17 | 17 |
-| tictactoe | 0.8325 † | 0.8507 | 0.9175 † | 0.9457 | 17 † | 19 |
+| tictactoe | 0.8325 † | **0.8507** | 0.9175 † | 0.9457 | 17 † | 19 |
 | tictactoe-f | 0.8507 | 0.8507 | 0.9457 | 0.9457 | 19 | 19 |
 | careval-o | 0.8125 | 0.8125 | 0.8825 | 0.8825 | 14 | 14 |
 | careval | 0.8527 † | 0.8527 | 0.9277 † | 0.9277 | 15 † | 15 |
@@ -266,10 +266,10 @@ The first table below reports, for each experiment, the number of iterations, th
 | zoo | 0.9920 | 0.9920 | 1.0000 | 1.0000 | 8 | 8 |
 | zoo-f | 0.9920 | 0.9920 | 1.0000 | 1.0000 | 8 | 8 |
 | lymph-o | 0.8527 | 0.8527 | 0.9527 | 0.9527 | 10 | 10 |
-| lymph | 0.8286 † | 0.8322 † | 0.8986 † | 0.9122 † | 7 † | 8 † |
+| lymph | 0.8286 † | **0.8322** † | 0.8986 † | 0.9122 † | 7 † | 8 † |
 | lymph-f | 0.8154 † | 0.8154 † | 0.9054 † | 0.9054 † | 9 † | 9 † |
 | balance-o | 0.7132 | 0.7132 | 0.7632 | 0.7632 | 10 | 10 |
-| balance | 0.7664 † | 0.7692 | 0.8064 † | 0.8192 | 8 † | 10 |
+| balance | 0.7664 † | **0.7692** | 0.8064 † | 0.8192 | 8 † | 10 |
 | balance-f | 0.6732 | 0.6732 | 0.7232 | 0.7232 | 10 | 10 |
 
 ## Empirical Evaluation
