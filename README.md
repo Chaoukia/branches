@@ -2,6 +2,8 @@
 
 Source code for the Algorithm Branches described in [Branches: Efficiently Seeking Optimal Sparse Decision Trees with AO*](https://arxiv.org/abs/2406.02175).
 
+> **Rust port:** Branches has also been ported to Rust in [branches-rust](https://github.com/Chaoukia/branches-rust), a fork of this repository.
+
 ## Installation
 
 Dependencies are managed with [uv](https://docs.astral.sh/uv/) and declared in ```pyproject.toml```. The environment runs Python 3.14 (pinned in ```.python-version```); Python 3.12 or later is supported. After [installing uv](https://docs.astral.sh/uv/getting-started/installation/), run the following from the root of the repository:
