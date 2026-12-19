@@ -87,12 +87,12 @@ class Branches:
                 self.lattice.expand(branch, self.data, lambd, literals)
                 self.lattice.backpropagate(path, lambd)
                 
-            if i%print_iter == 0:
-                print('Iteration %d | %s' %(i, memory_report()))
-                if time() - start_time > time_limit:
-                    print('Time Out.')
-                    return i
-                
+            if i % print_iter == 0:
+                print('Iteration %d | %s' % (i, memory_report()))
+            if time() - start_time > time_limit:
+                print('Time Out.')
+                return i
+
             i += 1
             
         if i < n:
@@ -143,12 +143,12 @@ class Branches:
                     
                 self.lattice.backpropagate(path, lambd)
                 
-            if i%print_iter == 0:
-                print('Iteration %d | %s' %(i, memory_report()))
-                if time() - start_time > time_limit:
-                    print('Time Out.')
-                    return i
-                
+            if i % print_iter == 0:
+                print('Iteration %d | %s' % (i, memory_report()))
+            if time() - start_time > time_limit:
+                print('Time Out.')
+                return i
+
             i += 1
             
         if i < n:
